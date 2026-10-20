@@ -6,11 +6,11 @@
 #include "core/foundation/platform/filesystem.h"
 #include "core/foundation/strings/format.h"
 #include "core/foundation/vfs/vfs.h"
-#include "rendering/pipeline_test_utils.h"
-#include "rendering/rhi/image/image.h"
-#include "rendering/rhi/rhi.h"
 #include "live2d/live2d_animator.h"
 #include "live2d/live2d_draw.h"
+#include "rendering/assets/image.h"
+#include "rendering/pipeline_test_utils.h"
+#include "rendering/rhi/rhi.h"
 
 #include <stb_image_write.h>
 
