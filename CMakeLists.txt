@@ -46,7 +46,7 @@ target_include_directories(nx_live2d_render PUBLIC "${NX_ENGINE_ROOT}/engine"
         "${NX_ENGINE_ROOT}/modules")
 
 target_link_libraries(nx_live2d_render
-        PUBLIC nx::live2d nx::rhi nx::render_graph
+        PUBLIC nx::live2d nx::rhi nx::render_gpu nx::render_graph
         PRIVATE nx::compile_options)
 
 set_target_properties(nx_live2d_render PROPERTIES FOLDER "modules")
