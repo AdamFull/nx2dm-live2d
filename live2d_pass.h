@@ -4,7 +4,7 @@
 #include "live2d/live2d_interop.h"
 #include "rendering/gpu/upload_ring.h"
 #include "rendering/graph/render_graph.h"
-#include "rendering/rhi/descs.h"
+#include "rendering/rhi/rhi.h"
 
 #include "core/foundation/core/callable.h"
 #include "core/foundation/strings/utf8_string.h"
