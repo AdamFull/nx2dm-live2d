@@ -4,32 +4,33 @@
 #include "core/foundation/diagnostics/profiler.h"
 #include "core/foundation/strings/format.h"
 
+namespace gfx = nx::gfx;
+
 namespace nxm::live2d {
 namespace {
 
-namespace rhi = nxe::rhi;
 namespace rg = nxe::rg;
 namespace r2d = nxe::r2d;
 
 } // namespace
 
-rhi::BlendMode pipeline_blend(const r2d::MeshBlend blend) noexcept {
+gfx::blend_mode pipeline_blend(const r2d::MeshBlend blend) noexcept {
   switch (blend) {
   case r2d::MeshBlend::NormalPremultiplied:
-    return rhi::BlendMode::Premultiplied;
+    return gfx::blend_mode::Premultiplied;
   case r2d::MeshBlend::Additive:
-    return rhi::BlendMode::Additive;
+    return gfx::blend_mode::Additive;
   case r2d::MeshBlend::AdditivePremultiplied:
-    return rhi::BlendMode::PremultipliedAdditive;
+    return gfx::blend_mode::PremultipliedAdditive;
   case r2d::MeshBlend::Multiply:
-    return rhi::BlendMode::Multiply;
+    return gfx::blend_mode::Multiply;
   case r2d::MeshBlend::Screen:
-    return rhi::BlendMode::Screen;
+    return gfx::blend_mode::Screen;
   case r2d::MeshBlend::Normal:
   case r2d::MeshBlend::Count:
     break;
   }
-  return rhi::BlendMode::AlphaBlend;
+  return gfx::blend_mode::AlphaBlend;
 }
 
 namespace {
@@ -45,8 +46,8 @@ void put_affine(GpuLive2DDraw &record, const glm::mat3 &m) noexcept {
   return v;
 }
 
-[[nodiscard]] rhi::DrawIndirectCommand command(const u32 index_count,
-                                               const usize record) noexcept {
+[[nodiscard]] gfx::draw_indirect_command command(const u32 index_count,
+                                                 const usize record) noexcept {
   return {.vertex_count = index_count,
           .instance_count = 1,
           .first_vertex = 0,
@@ -233,7 +234,7 @@ void DrawStream::build(const Frame &frame,
   }
 }
 
-bool ModelRenderer::init(rhi::Device &device, const u32 sampler) {
+bool ModelRenderer::init(gfx::device &device, const u32 sampler) {
   static constexpr nx::string_view ARRAYS[] = {
       "live2d positions", "live2d draws", "live2d draw commands"};
   static_assert(nx::array_size(ARRAYS) == ARRAY_COUNT);
@@ -252,9 +253,9 @@ void ModelRenderer::set_atlas_limit(const u32 limit) noexcept {
 void ModelRenderer::release(CachedMesh &cached) noexcept {
   if (m_device != nullptr) {
     if (cached.uvs.valid())
-      m_device->destroy_buffer(cached.uvs);
+      gfx::destroy_buffer(*m_device, cached.uvs);
     if (cached.indices.valid())
-      m_device->destroy_buffer(cached.indices);
+      gfx::destroy_buffer(*m_device, cached.indices);
   }
   cached = {};
 }
@@ -275,13 +276,12 @@ MeshAddress
 ModelRenderer::resolve(const nx::shared_ptr<const ModelMesh> &mesh) {
   if (mesh == nullptr || m_device == nullptr)
     return {};
-  rhi::Uploader &uploader = m_device->uploader();
   // Published only once its copy has landed: until then a frame's submission
   // need not wait for it, and the model draws nothing.
   const auto publish = [&](CachedMesh &cached) {
     if (!cached.resident)
-      cached.resident = uploader.is_complete(cached.uv_upload) &&
-                        uploader.is_complete(cached.index_upload);
+      cached.resident = gfx::upload_complete(*m_device, cached.uv_upload) &&
+                        gfx::upload_complete(*m_device, cached.index_upload);
     return cached.resident ? cached.address : MeshAddress{};
   };
   for (CachedMesh &cached : m_meshes)
@@ -293,21 +293,24 @@ ModelRenderer::resolve(const nx::shared_ptr<const ModelMesh> &mesh) {
   // Device local: written once when the model first draws, then read by every
   // vertex of every frame it is on screen.
   const auto upload = [&](const nx::string_view name, const void *const data,
-                          const u64 bytes, rhi::UploadTicket &ticket) {
-    const rhi::BufferHandle buffer = m_device->create_buffer({
-        .name = name,
-        .size = nx::max<u64>(bytes, 16u),
-        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::DeviceAddress |
-                 rhi::BufferUsage::CopyDst,
-        .memory = rhi::MemoryUsage::DeviceLocal,
-    });
+                          const u64 bytes, gfx::upload_ticket &ticket) {
+    const gfx::buffer_handle buffer = gfx::create_buffer(
+        *m_device, {
+                       .name = name,
+                       .size = nx::max<u64>(bytes, 16u),
+                       .usage = gfx::buffer_usage::Storage |
+                                gfx::buffer_usage::DeviceAddress |
+                                gfx::buffer_usage::CopyDst,
+                       .memory = gfx::memory_usage::DeviceLocal,
+                   });
     if (!buffer.valid())
       return buffer;
-    ticket = uploader.upload_buffer(
-        buffer, 0, {static_cast<const u8 *>(data), nx::cast<usize>(bytes)});
+    ticket = gfx::upload_buffer(
+        *m_device, buffer, 0,
+        {static_cast<const u8 *>(data), nx::cast<usize>(bytes)});
     if (!ticket.ok()) {
-      m_device->destroy_buffer(buffer);
-      return rhi::BufferHandle{};
+      gfx::destroy_buffer(*m_device, buffer);
+      return gfx::buffer_handle{};
     }
     return buffer;
   };
@@ -325,8 +328,8 @@ ModelRenderer::resolve(const nx::shared_ptr<const ModelMesh> &mesh) {
     release(cached);
     return {};
   }
-  cached.address = {m_device->buffer_address(cached.uvs),
-                    m_device->buffer_address(cached.indices)};
+  cached.address = {gfx::buffer_address(*m_device, cached.uvs),
+                    gfx::buffer_address(*m_device, cached.indices)};
   m_meshes.push_back(std::move(cached));
   return publish(m_meshes.back());
 }
@@ -335,28 +338,28 @@ void ModelRenderer::shutdown() {
   for (CachedMesh &cached : m_meshes)
     release(cached);
   m_meshes.clear();
-  for (rhi::PipelineHandle &pipeline : m_model_pipeline)
+  for (gfx::pipeline_handle &pipeline : m_model_pipeline)
     pipeline = {};
   m_mask_pipeline = {};
-  m_format = rhi::Format::Unknown;
+  m_format = gfx::format::Unknown;
   m_ring.shutdown();
   m_device = nullptr;
 }
 
 void ModelRenderer::set_pipelines(
-    const rhi::PipelineHandle mask,
-    const std::span<const rhi::PipelineHandle,
+    const gfx::pipeline_handle mask,
+    const std::span<const gfx::pipeline_handle,
                     nx::cast<usize>(r2d::MeshBlend::Count)>
         models,
-    const rhi::Format format) {
+    const gfx::format format) {
   m_mask_pipeline = mask;
   for (usize i = 0; i < models.size(); ++i)
     m_model_pipeline[i] = models[i];
   m_format = format;
 }
 
-void ModelRenderer::draw(rhi::Device &device, rg::RenderGraph &graph,
-                         const rg::TextureId target, const rhi::Format format,
+void ModelRenderer::draw(gfx::device &device, rg::RenderGraph &graph,
+                         const rg::TextureId target, const gfx::format format,
                          const u64 cameras, const Frame &frame) {
   NX_PROFILE_ZONE("live2d::draw");
   ++m_frame;
@@ -386,18 +389,18 @@ void ModelRenderer::draw(rhi::Device &device, rg::RenderGraph &graph,
                                      sizeof(GpuLive2DDraw));
   if (draws == 0 || m_ring.write(COMMANDS, m_stream.commands.data(),
                                  nx::cast<u64>(m_stream.commands.size()) *
-                                     sizeof(rhi::DrawIndirectCommand)) == 0)
+                                     sizeof(gfx::draw_indirect_command)) == 0)
     return;
-  const rhi::BufferHandle commands = m_ring.buffer(COMMANDS);
+  const gfx::buffer_handle commands = m_ring.buffer(COMMANDS);
 
   nx::small_vector<rg::TextureId, MAX_MASK_ATLASES> atlases;
   for (const glm::uvec2 extent : m_stream.atlases)
     atlases.push_back(graph.create({
         .name = "live2d masks",
-        .format = rhi::Format::RGBA8_UNORM,
+        .format = gfx::format::RGBA8_UNORM,
         .width = extent.x,
         .height = extent.y,
-        .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled,
+        .usage = gfx::texture_usage::RenderTarget | gfx::texture_usage::Sampled,
     }));
 
   for (usize atlas_index = 0; atlas_index < atlases.size(); ++atlas_index) {
@@ -408,26 +411,26 @@ void ModelRenderer::draw(rhi::Device &device, rg::RenderGraph &graph,
     graph.add_pass(
         nx::format("{}.masks.{}", m_name, atlas_index).view(),
         rg::SetupFn([atlas](rg::Builder &builder) {
-          builder.color(0, atlas, rhi::clear_color(0.f, 0.f, 0.f, 0.f));
+          builder.color(0, atlas, gfx::clear_color(0.f, 0.f, 0.f, 0.f));
         }),
         rg::ExecuteFn([this, commands, positions, draws, extent, first,
-                       count](rhi::CommandContext &cmd, const rg::Resources &) {
-          cmd.set_viewport({.width = nx::cast<f32>(extent.x),
-                            .height = nx::cast<f32>(extent.y)});
-          cmd.set_scissor({{0, 0}, {extent.x, extent.y}});
+                       count](gfx::command_list &cmd, const rg::Resources &) {
+          gfx::set_viewport(cmd, {.width = nx::cast<f32>(extent.x),
+                                  .height = nx::cast<f32>(extent.y)});
+          gfx::set_scissor(cmd, {{0, 0}, {extent.x, extent.y}});
           if (count == 0u)
             return;
-          cmd.bind_pipeline(m_mask_pipeline);
+          gfx::bind_pipeline(cmd, m_mask_pipeline);
           GpuLive2DPush push;
           push.positions = {positions};
           push.draws = {draws};
-          cmd.push_constants(&push, sizeof(push));
+          gfx::push_constants(cmd, &push, sizeof(push));
           for (u32 done = 0; done < count;) {
             const u32 run = nx::min(count - done, MAX_MULTI_DRAW);
-            cmd.draw_indirect(commands,
-                              nx::cast<u64>(first + done) *
-                                  sizeof(rhi::DrawIndirectCommand),
-                              run, sizeof(rhi::DrawIndirectCommand));
+            gfx::draw_indirect(cmd, commands,
+                               nx::cast<u64>(first + done) *
+                                   sizeof(gfx::draw_indirect_command),
+                               run, sizeof(gfx::draw_indirect_command));
             done += run;
           }
         }));
@@ -450,7 +453,7 @@ void ModelRenderer::draw(rhi::Device &device, rg::RenderGraph &graph,
       }),
       rg::ExecuteFn([this, &device, atlases, commands, cameras, positions,
                      draws, blends = std::move(blends),
-                     total](rhi::CommandContext &cmd,
+                     total](gfx::command_list &cmd,
                             const rg::Resources &resources) {
         GpuLive2DPush push;
         push.cameras = {cameras};
@@ -458,7 +461,8 @@ void ModelRenderer::draw(rhi::Device &device, rg::RenderGraph &graph,
         push.draws = {draws};
         for (usize a = 0; a < atlases.size(); ++a)
           push.masks[a] = NxTexture2D<float4>::from_indices(
-              device.texture_index(resources.texture(atlases[a])), m_sampler);
+              gfx::texture_index(device, resources.texture(atlases[a])),
+              m_sampler);
 
         // Each run of draws at one blend is one multi-draw, in draw order.
         for (u32 i = 0; i < total;) {
@@ -467,11 +471,12 @@ void ModelRenderer::draw(rhi::Device &device, rg::RenderGraph &graph,
           while (i + run < total && run < MAX_MULTI_DRAW &&
                  blends[i + run] == blend)
             ++run;
-          cmd.bind_pipeline(m_model_pipeline[nx::cast<usize>(blend)]);
-          cmd.push_constants(&push, sizeof(push));
-          cmd.draw_indirect(commands,
-                            nx::cast<u64>(i) * sizeof(rhi::DrawIndirectCommand),
-                            run, sizeof(rhi::DrawIndirectCommand));
+          gfx::bind_pipeline(cmd, m_model_pipeline[nx::cast<usize>(blend)]);
+          gfx::push_constants(cmd, &push, sizeof(push));
+          gfx::draw_indirect(cmd, commands,
+                             nx::cast<u64>(i) *
+                                 sizeof(gfx::draw_indirect_command),
+                             run, sizeof(gfx::draw_indirect_command));
           i += run;
         }
       }));

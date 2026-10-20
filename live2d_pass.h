@@ -2,9 +2,9 @@
 
 #include "live2d/live2d_draw.h"
 #include "live2d/live2d_interop.h"
+#include "nx/gfx/gfx.h"
 #include "rendering/gpu/upload_ring.h"
 #include "rendering/graph/render_graph.h"
-#include "rendering/rhi/rhi.h"
 
 #include "core/foundation/core/callable.h"
 #include "core/foundation/strings/utf8_string.h"
@@ -15,7 +15,7 @@
 
 namespace nxm::live2d {
 
-[[nodiscard]] nxe::rhi::BlendMode
+[[nodiscard]] nx::gfx::blend_mode
 pipeline_blend(nxe::r2d::MeshBlend blend) noexcept;
 
 struct FrameModel {
@@ -78,7 +78,7 @@ void pack_mask_atlases(std::span<const u32> sizes, u32 limit,
 // by shared atlas.
 struct DrawStream {
   nx::vector<GpuLive2DDraw> records;
-  nx::vector<nxe::rhi::DrawIndirectCommand> commands;
+  nx::vector<nx::gfx::draw_indirect_command> commands;
   nx::small_vector<u32, MAX_MASK_ATLASES + 1> atlas_first;
   nx::small_vector<MaskTile, MAX_MASK_ATLASES> tiles;
   nx::small_vector<glm::uvec2, MAX_MASK_ATLASES> atlases;
@@ -94,7 +94,7 @@ struct DrawStream {
              u32 atlas_limit = DEFAULT_ATLAS_LIMIT);
 };
 
-static_assert(sizeof(GpuLive2DPush) <= nxe::rhi::PUSH_CONSTANT_SIZE,
+static_assert(sizeof(GpuLive2DPush) <= nx::gfx::PUSH_CONSTANT_SIZE,
               "the Live2D push block must fit the guaranteed push range");
 
 class ModelRenderer {
@@ -105,14 +105,14 @@ public:
   ModelRenderer(const ModelRenderer &) = delete;
   ModelRenderer &operator=(const ModelRenderer &) = delete;
 
-  [[nodiscard]] bool init(nxe::rhi::Device &device, u32 sampler);
+  [[nodiscard]] bool init(nx::gfx::device &device, u32 sampler);
   void shutdown();
 
-  void set_pipelines(nxe::rhi::PipelineHandle mask,
-                     std::span<const nxe::rhi::PipelineHandle,
+  void set_pipelines(nx::gfx::pipeline_handle mask,
+                     std::span<const nx::gfx::pipeline_handle,
                                nx::cast<usize>(nxe::r2d::MeshBlend::Count)>
                          models,
-                     nxe::rhi::Format format);
+                     nx::gfx::format format);
 
   [[nodiscard]] bool ready() const noexcept { return m_mask_pipeline.valid(); }
 
@@ -123,8 +123,8 @@ public:
   /// What its graph passes are called, so two renderers' never share names.
   void set_name(nx::string_view name) { m_name = nx::string(name); }
 
-  void draw(nxe::rhi::Device &device, nxe::rg::RenderGraph &graph,
-            nxe::rg::TextureId target, nxe::rhi::Format format, u64 cameras,
+  void draw(nx::gfx::device &device, nxe::rg::RenderGraph &graph,
+            nxe::rg::TextureId target, nx::gfx::format format, u64 cameras,
             const Frame &frame);
 
 private:
@@ -136,11 +136,11 @@ private:
 
   struct CachedMesh {
     nx::shared_ptr<const ModelMesh> mesh;
-    nxe::rhi::BufferHandle uvs;
-    nxe::rhi::BufferHandle indices;
+    nx::gfx::buffer_handle uvs;
+    nx::gfx::buffer_handle indices;
     MeshAddress address;
-    nxe::rhi::UploadTicket uv_upload;
-    nxe::rhi::UploadTicket index_upload;
+    nx::gfx::upload_ticket uv_upload;
+    nx::gfx::upload_ticket index_upload;
     bool resident = false;
     u64 used = 0;
   };
@@ -150,16 +150,16 @@ private:
   void release(CachedMesh &cached) noexcept;
   void release_unused() noexcept;
 
-  nxe::rhi::Device *m_device = nullptr;
+  nx::gfx::device *m_device = nullptr;
   nxe::rhi::UploadRing m_ring;
   DrawStream m_stream;
   nx::vector<CachedMesh> m_meshes;
   nx::vector<MeshAddress> m_addresses;
   u64 m_frame = 0;
-  nxe::rhi::PipelineHandle m_mask_pipeline;
-  nxe::rhi::PipelineHandle
+  nx::gfx::pipeline_handle m_mask_pipeline;
+  nx::gfx::pipeline_handle
       m_model_pipeline[nx::cast<usize>(nxe::r2d::MeshBlend::Count)];
-  nxe::rhi::Format m_format = nxe::rhi::Format::Unknown;
+  nx::gfx::format m_format = nx::gfx::format::Unknown;
   u32 m_sampler = 0;
   u32 m_atlas_limit = DEFAULT_ATLAS_LIMIT;
   nx::string m_name{"live2d"};

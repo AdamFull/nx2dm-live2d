@@ -18,6 +18,8 @@
 
 #include <glm/common.hpp>
 
+namespace gfx = nx::gfx;
+
 namespace nxm::live2d {
 namespace {
 
@@ -82,7 +84,7 @@ public:
     if (!install_platform())
       return false;
 
-    const nxe::rhi::DeviceCaps &caps = ctx.device().caps();
+    const gfx::device_caps &caps = gfx::caps(ctx.device());
     const u32 max_mask_resolution =
         nx::min(caps.max_texture_2d != 0 ? caps.max_texture_2d : 2048u, 2048u);
     const u64 memory_budget = caps.device_local_memory != 0
@@ -94,15 +96,15 @@ public:
     m_system.set_threads(&ctx.threads());
     if (nx::vfs::AsyncIoService *const io = ctx.async_io())
       m_system.bind_loads(*io, ctx.threads());
-    m_system.set_resolver(TextureResolver([this,
-                                           &ctx](const nx::string_view path) {
-      const nxe::rhi::TextureHandle texture = m_textures.resolve(ctx, path);
-      if (!texture.valid())
-        return NxTexture2D<float4>::none();
-      return NxTexture2D<float4>::from_indices(
-          ctx.device().texture_index(texture),
-          ctx.samplers().index(nxe::scene::sampler_bilinear()));
-    }));
+    m_system.set_resolver(
+        TextureResolver([this, &ctx](const nx::string_view path) {
+          const gfx::texture_handle texture = m_textures.resolve(ctx, path);
+          if (!texture.valid())
+            return NxTexture2D<float4>::none();
+          return NxTexture2D<float4>::from_indices(
+              gfx::texture_index(ctx.device(), texture),
+              ctx.samplers().index(nxe::scene::sampler_bilinear()));
+        }));
 
     if (!ctx.service_registrar().provide(SERVICE, PROVIDED_SERVICES[0].version,
                                          m_system)) {
@@ -248,7 +250,7 @@ public:
 
           const nxe::rg::TextureId target =
               context.target(nxe::TARGET_SCENE_COLOR);
-          const nxe::rhi::Format format = graph.format(target);
+          const gfx::format format = graph.format(target);
           ModelRenderer *const renderer =
               world_renderer(ctx, context.node, context.window);
           if (renderer == nullptr)
@@ -282,7 +284,7 @@ public:
             return;
           const nxe::rg::TextureId target =
               context.target(nxe::TARGET_BACKBUFFER);
-          const nxe::rhi::Format format = graph.format(target);
+          const gfx::format format = graph.format(target);
           ModelRenderer *const renderer =
               target_renderer(ctx, context.view.target);
           if (renderer == nullptr)
@@ -332,13 +334,13 @@ public:
 
 private:
   void reset_pipelines(nxe::ModuleContext &ctx) {
-    const nxe::rhi::PipelineHandle
+    const gfx::pipeline_handle
         empty[nx::cast<usize>(nxe::r2d::MeshBlend::Count)] = {};
     m_world_renderers.for_each([&](ModelRenderer &renderer) {
-      renderer.set_pipelines({}, empty, nxe::rhi::Format::Unknown);
+      renderer.set_pipelines({}, empty, gfx::format::Unknown);
     });
     m_target_renderers.for_each([&](ModelRenderer &renderer) {
-      renderer.set_pipelines({}, empty, nxe::rhi::Format::Unknown);
+      renderer.set_pipelines({}, empty, gfx::format::Unknown);
     });
     if (m_mask_request.valid())
       (void)ctx.release_pipeline_load(m_mask_request);
@@ -353,26 +355,26 @@ private:
   /// all compiled; until then it keeps what it had, and draws nothing into a
   /// target of another format.
   void use_pipelines(nxe::ModuleContext &ctx, ModelRenderer &renderer,
-                     const nxe::rhi::Format format) {
+                     const gfx::format format) {
     if (!m_mask_request.valid()) {
-      nxe::rhi::GraphicsPipelineDesc desc;
+      gfx::graphics_pipeline_desc desc;
       desc.name = "live2d mask";
       desc.vertex.entry_point = "mask_vs";
       desc.fragment.entry_point = "mask_fs";
-      desc.color_formats[0] = nxe::rhi::Format::RGBA8_UNORM;
+      desc.color_formats[0] = gfx::format::RGBA8_UNORM;
       desc.color_count = 1;
       desc.blend[0] = {.enabled = true,
-                       .mode = nxe::rhi::BlendMode::PremultipliedAdditive};
+                       .mode = gfx::blend_mode::PremultipliedAdditive};
       m_mask_request = ctx.load_graphics_pipeline_async(SHADER, desc);
     }
-    const nxe::rhi::PipelineHandle mask = ctx.loaded_pipeline(m_mask_request);
-    nxe::rhi::PipelineHandle
-        models[nx::cast<usize>(nxe::r2d::MeshBlend::Count)] = {};
+    const gfx::pipeline_handle mask = ctx.loaded_pipeline(m_mask_request);
+    gfx::pipeline_handle models[nx::cast<usize>(nxe::r2d::MeshBlend::Count)] =
+        {};
     bool compiled = mask.valid();
     for (usize i = 0; i < nx::array_size(models); ++i) {
       const nxe::PipelineLoadRequest request = m_model_pipelines[i].request(
-          format, 1u, [&](const nxe::rhi::Format color, u32) {
-            nxe::rhi::GraphicsPipelineDesc desc;
+          format, 1u, [&](const gfx::format color, u32) {
+            gfx::graphics_pipeline_desc desc;
             desc.name = "live2d model";
             desc.vertex.entry_point = "model_vs";
             desc.fragment.entry_point = "model_fs";
