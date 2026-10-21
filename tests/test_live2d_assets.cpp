@@ -5,7 +5,7 @@
 
 #include "core/foundation/vfs/vfs.h"
 #include "live2d/live2d_assets.h"
-#include "rendering/rhi/shaders/nx_interop.h"
+#include "rendering/interop/nx_interop.h"
 
 namespace {
 

@@ -4,7 +4,7 @@
 #include "core/foundation/strings/utf8_string.h"
 #include "core/foundation/threading/sync.h"
 #include "core/foundation/vfs/vfs.h"
-#include "rendering/rhi/shaders/nx_interop.h"
+#include "rendering/interop/nx_interop.h"
 
 #include <glm/vec2.hpp>
 

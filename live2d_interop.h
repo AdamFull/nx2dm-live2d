@@ -3,7 +3,7 @@
 // What the Live2D draws are handed, shared by C++ and Slang as nx_interop.h
 // describes; live2d.slang includes it and imports interop for GpuCamera2D.
 
-#include "rendering/rhi/shaders/nx_interop.h"
+#include "rendering/interop/nx_interop.h"
 
 #ifdef __cplusplus
 #include "rendering/interop/2d/scene.h"
