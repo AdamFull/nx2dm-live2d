@@ -7,9 +7,12 @@
 #include "core/foundation/vfs/vfs.h"
 #include "live2d/live2d_animator.h"
 #include "live2d/live2d_pass.h"
+#include "rendering/owned_device.h"
 #include "rendering/pipeline_test_utils.h"
 
 #include <cstring>
+
+namespace gfx = nx::gfx;
 
 namespace {
 
@@ -17,18 +20,17 @@ using namespace nxm::live2d;
 using namespace nxm::live2d_test;
 
 namespace r2d = nxe::r2d;
-namespace rhi = nxe::rhi;
 namespace rg = nxe::rg;
 
 constexpr u32 TARGET = 256;
 constexpr u32 ATLAS = 512;
 
 struct TestDevice {
-  rhi::Device device;
+  nxe::test::OwnedDevice device;
   bool ready = false;
 
   TestDevice() {
-    rhi::DeviceDesc desc{};
+    gfx::device_desc desc{};
     desc.application_name = "nx live2d pass tests";
     ready = device.init(desc);
   }
@@ -40,7 +42,7 @@ struct TestDevice {
   TestDevice &operator=(const TestDevice &) = delete;
 };
 
-[[nodiscard]] rhi::ShaderHandle load_live2d_shader(rhi::Device &device) {
+[[nodiscard]] gfx::shader_handle load_live2d_shader(gfx::device &device) {
   const nx::string base = nx::string(NX_TEST_SHADER_DIR) + "/live2d/live2d";
   auto code = nx::fs::file_read(nx::fs::path_view(base + ".spv"));
   auto refl = nx::fs::file_read_text(nx::fs::path_view(base + ".refl.json"));
@@ -53,20 +55,21 @@ struct TestDevice {
 }
 
 struct TestPipelines {
-  rhi::PipelineHandle mask;
-  rhi::PipelineHandle models[nx::cast<usize>(r2d::MeshBlend::Count)] = {};
+  gfx::pipeline_handle mask;
+  gfx::pipeline_handle models[nx::cast<usize>(r2d::MeshBlend::Count)] = {};
 
-  [[nodiscard]] bool init(rhi::Device &device, const rhi::ShaderHandle shader,
-                          const rhi::Format format) {
-    mask = nxe::test::compile_pipeline(device, {
-        .name = "live2d mask test",
-        .vertex = {.shader = shader, .entry_point = "mask_vs"},
-        .fragment = {.shader = shader, .entry_point = "mask_fs"},
-        .color_formats = {rhi::Format::RGBA8_UNORM},
-        .color_count = 1,
-        .blend = {{.enabled = true,
-                   .mode = rhi::BlendMode::PremultipliedAdditive}},
-    });
+  [[nodiscard]] bool init(gfx::device &device, const gfx::shader_handle shader,
+                          const gfx::format format) {
+    mask = nxe::test::compile_pipeline(
+        device, {
+                    .name = "live2d mask test",
+                    .vertex = {.shader = shader, .entry_point = "mask_vs"},
+                    .fragment = {.shader = shader, .entry_point = "mask_fs"},
+                    .color_formats = {gfx::format::RGBA8_UNORM},
+                    .color_count = 1,
+                    .blend = {{.enabled = true,
+                               .mode = gfx::blend_mode::PremultipliedAdditive}},
+                });
     if (!mask.valid())
       return false;
     for (usize i = 0; i < nx::array_size(models); ++i) {
@@ -85,14 +88,14 @@ struct TestPipelines {
     return true;
   }
 
-  void shutdown(rhi::Device &device) noexcept {
-    for (const rhi::PipelineHandle pipeline : models)
+  void shutdown(gfx::device &device) noexcept {
+    for (const gfx::pipeline_handle pipeline : models)
       if (pipeline.valid())
-        device.destroy_pipeline(pipeline);
+        gfx::destroy_pipeline(device, pipeline);
     if (mask.valid())
-      device.destroy_pipeline(mask);
+      gfx::destroy_pipeline(device, mask);
     mask = {};
-    for (rhi::PipelineHandle &pipeline : models)
+    for (gfx::pipeline_handle &pipeline : models)
       pipeline = {};
   }
 };
@@ -139,22 +142,22 @@ u32 add_boxes(Frame &frame, const std::initializer_list<Box> boxes) {
 
 // A mesh draws from the frame after its upload lands. Draws @p frame once to
 // start them, then waits for them.
-void upload_meshes(rhi::Device &device, ModelRenderer &renderer,
+void upload_meshes(gfx::device &device, ModelRenderer &renderer,
                    const Frame &frame) {
   rg::RenderGraph graph;
   REQUIRE(graph.init(&device));
   graph.begin_frame();
   const rg::TextureId target = graph.create({
       .name = "live2d upload target",
-      .format = rhi::Format::RGBA8_UNORM,
+      .format = gfx::format::RGBA8_UNORM,
       .width = TARGET,
       .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget,
+      .usage = gfx::texture_usage::RenderTarget,
   });
-  renderer.draw(device, graph, target, rhi::Format::RGBA8_UNORM, 0, frame);
+  renderer.draw(device, graph, target, gfx::format::RGBA8_UNORM, 0, frame);
   graph.shutdown();
-  device.uploader().flush();
-  device.wait_idle();
+  gfx::wait_uploads(device);
+  gfx::wait_idle(device);
 }
 
 } // namespace
@@ -164,25 +167,26 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
-  const rhi::SamplerHandle sampler = device.create_sampler({
-      .name = "live2d mask",
-      .address_u = rhi::AddressMode::ClampToEdge,
-      .address_v = rhi::AddressMode::ClampToEdge,
-  });
+  const gfx::sampler_handle sampler = gfx::create_sampler(
+      device, {
+                  .name = "live2d mask",
+                  .address_u = gfx::address_mode::ClampToEdge,
+                  .address_v = gfx::address_mode::ClampToEdge,
+              });
   REQUIRE(sampler.valid());
 
   ModelRenderer renderer;
-  REQUIRE(renderer.init(device, device.sampler_index(sampler)));
+  REQUIRE(renderer.init(device, gfx::sampler_index(device, sampler)));
   TestPipelines pipelines;
-  REQUIRE(pipelines.init(device, shader, rhi::Format::RGBA8_UNORM));
+  REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
   renderer.set_pipelines(pipelines.mask, pipelines.models,
-                         rhi::Format::RGBA8_UNORM);
+                         gfx::format::RGBA8_UNORM);
   CHECK(renderer.ready());
 
   nx::vfs::initialize();
@@ -222,59 +226,64 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
   proj[3][0] = -1.f;
   proj[3][1] = -1.f;
   camera.view_proj = proj;
-  const rhi::BufferHandle cameras = device.create_buffer({
-      .name = "live2d cameras",
-      .size = sizeof(camera),
-      .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::DeviceAddress,
-      .memory = rhi::MemoryUsage::Upload,
-      .persistently_mapped = true,
-  });
+  const gfx::buffer_handle cameras =
+      gfx::create_buffer(device, {
+                                     .name = "live2d cameras",
+                                     .size = sizeof(camera),
+                                     .usage = gfx::buffer_usage::Storage |
+                                              gfx::buffer_usage::DeviceAddress,
+                                     .memory = gfx::memory_usage::Upload,
+                                     .persistently_mapped = true,
+                                 });
   REQUIRE(cameras.valid());
-  std::memcpy(device.buffer_mapped(cameras), &camera, sizeof(camera));
+  std::memcpy(gfx::buffer_mapped(device, cameras), &camera, sizeof(camera));
 
-  const rhi::TextureHandle target = device.create_texture({
-      .name = "live2d pass target",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = TARGET,
-      .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled |
-               rhi::TextureUsage::CopySrc,
-  });
+  const gfx::texture_handle target = gfx::create_texture(
+      device,
+      {
+          .name = "live2d pass target",
+          .format = gfx::format::RGBA8_UNORM,
+          .width = TARGET,
+          .height = TARGET,
+          .usage = gfx::texture_usage::RenderTarget |
+                   gfx::texture_usage::Sampled | gfx::texture_usage::CopySrc,
+      });
   REQUIRE(target.valid());
 
   rg::RenderGraph graph;
   REQUIRE(graph.init(&device));
 
   upload_meshes(device, renderer, frame);
-  rhi::CommandContext cmd;
-  REQUIRE(device.begin_headless_frame(cmd));
+  gfx::command_list *cmd = nullptr;
+  REQUIRE(((cmd = gfx::begin_headless_frame(device)) != nullptr));
   graph.begin_frame();
 
   const rg::TextureId imported = graph.import(
       nx::id_string::from_literal("live2d target"), target,
-      rhi::Extent2D{TARGET, TARGET}, rhi::ResourceState::Undefined);
+      gfx::extent2d{TARGET, TARGET}, gfx::resource_state::Undefined);
   graph.add_pass(
       "clear", rg::SetupFn([imported](rg::Builder &builder) {
-        builder.color(0, imported, rhi::clear_color(0.f, 0.f, 0.f, 1.f));
+        builder.color(0, imported, gfx::clear_color(0.f, 0.f, 0.f, 1.f));
       }),
-      rg::ExecuteFn([](rhi::CommandContext &, const rg::Resources &) {}));
+      rg::ExecuteFn([](gfx::command_list &, const rg::Resources &) {}));
 
-  renderer.draw(device, graph, imported, rhi::Format::RGBA8_UNORM,
-                device.buffer_address(cameras), frame);
+  renderer.draw(device, graph, imported, gfx::format::RGBA8_UNORM,
+                gfx::buffer_address(device, cameras), frame);
 
   CHECK(graph.pass_count() >= 3u);
 
   graph.compile();
-  graph.execute(cmd);
-  cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                  .from = rhi::ResourceState::ColorAttachment,
-                                  .to = rhi::ResourceState::CopySrc});
-  REQUIRE(device.end_headless_frame());
-  device.wait_idle();
+  graph.execute(*cmd);
+  gfx::barrier(
+      *cmd, gfx::texture_barrier{.texture = target,
+                                 .from = gfx::resource_state::ColorAttachment,
+                                 .to = gfx::resource_state::CopySrc});
+  REQUIRE(gfx::end_headless_frame(device));
+  gfx::wait_idle(device);
 
-  const rhi::ReadbackResult pixels = device.uploader().read_texture(target);
+  const gfx::readback_result pixels = gfx::read_texture(device, target);
   REQUIRE(pixels.data != nullptr);
-  device.uploader().wait(pixels.ticket);
+  gfx::wait_upload(device, pixels.ticket);
   nx::vector<u8> frame_pixels(
       pixels.data, pixels.data + nx::cast<usize>(TARGET) * TARGET * 4);
 
@@ -285,9 +294,9 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
   graph.shutdown();
   renderer.shutdown();
   pipelines.shutdown(device);
-  device.destroy_shader(shader);
-  device.destroy_texture(target);
-  device.destroy_buffer(cameras);
+  gfx::destroy_shader(device, shader);
+  gfx::destroy_texture(device, target);
+  gfx::destroy_buffer(device, cameras);
   asset = ModelAsset();
   nx::vfs::shutdown();
 }
@@ -296,9 +305,9 @@ TEST_CASE("live2d: a renderer with nothing to draw records no passes") {
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
@@ -310,30 +319,30 @@ TEST_CASE("live2d: a renderer with nothing to draw records no passes") {
   graph.begin_frame();
 
   const Frame nothing;
-  renderer.draw(device, graph, {}, rhi::Format::RGBA8_UNORM, 0, nothing);
+  renderer.draw(device, graph, {}, gfx::format::RGBA8_UNORM, 0, nothing);
   CHECK(graph.pass_count() == 0u);
 
   graph.shutdown();
   renderer.shutdown();
-  device.destroy_shader(shader);
+  gfx::destroy_shader(device, shader);
 }
 
 TEST_CASE("live2d: the renderer records every mask atlas") {
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));
   TestPipelines pipelines;
-  REQUIRE(pipelines.init(device, shader, rhi::Format::RGBA8_UNORM));
+  REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
   renderer.set_pipelines(pipelines.mask, pipelines.models,
-                         rhi::Format::RGBA8_UNORM);
+                         gfx::format::RGBA8_UNORM);
 
   Frame frame;
   const u32 model = add_boxes(frame, {{{-0.5f, -0.5f}, {0.5f, 0.5f}}});
@@ -349,33 +358,33 @@ TEST_CASE("live2d: the renderer records every mask atlas") {
   graph.begin_frame();
   const rg::TextureId target = graph.create({
       .name = "live2d multi-atlas target",
-      .format = rhi::Format::RGBA8_UNORM,
+      .format = gfx::format::RGBA8_UNORM,
       .width = TARGET,
       .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget,
+      .usage = gfx::texture_usage::RenderTarget,
   });
-  renderer.draw(device, graph, target, rhi::Format::RGBA8_UNORM, 0, frame);
+  renderer.draw(device, graph, target, gfx::format::RGBA8_UNORM, 0, frame);
 
   CHECK(graph.pass_count() == 3u);
 
   graph.shutdown();
   renderer.shutdown();
   pipelines.shutdown(device);
-  device.destroy_shader(shader);
+  gfx::destroy_shader(device, shader);
 }
 
 TEST_CASE("live2d: renderers named apart draw one frame into two targets") {
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
   TestPipelines pipelines;
-  REQUIRE(pipelines.init(device, shader, rhi::Format::RGBA8_UNORM));
+  REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
   ModelRenderer window;
   ModelRenderer preview;
   REQUIRE(window.init(device, 0));
@@ -383,7 +392,7 @@ TEST_CASE("live2d: renderers named apart draw one frame into two targets") {
   preview.set_name("live2d.target.0");
   for (ModelRenderer *const renderer : {&window, &preview})
     renderer->set_pipelines(pipelines.mask, pipelines.models,
-                            rhi::Format::RGBA8_UNORM);
+                            gfx::format::RGBA8_UNORM);
 
   Frame frame;
   const u32 model = add_boxes(frame, {{{-0.5f, -0.5f}, {0.5f, 0.5f}}});
@@ -400,15 +409,15 @@ TEST_CASE("live2d: renderers named apart draw one frame into two targets") {
   const auto target = [&](const char *name) {
     return graph.create({
         .name = name,
-        .format = rhi::Format::RGBA8_UNORM,
+        .format = gfx::format::RGBA8_UNORM,
         .width = TARGET,
         .height = TARGET,
-        .usage = rhi::TextureUsage::RenderTarget,
+        .usage = gfx::texture_usage::RenderTarget,
     });
   };
-  window.draw(device, graph, target("window"), rhi::Format::RGBA8_UNORM, 0,
+  window.draw(device, graph, target("window"), gfx::format::RGBA8_UNORM, 0,
               frame);
-  preview.draw(device, graph, target("preview"), rhi::Format::RGBA8_UNORM, 0,
+  preview.draw(device, graph, target("preview"), gfx::format::RGBA8_UNORM, 0,
                frame);
 
   REQUIRE(graph.pass_count() == 4u);
@@ -421,7 +430,7 @@ TEST_CASE("live2d: renderers named apart draw one frame into two targets") {
   preview.shutdown();
   window.shutdown();
   pipelines.shutdown(device);
-  device.destroy_shader(shader);
+  gfx::destroy_shader(device, shader);
 }
 
 TEST_CASE("live2d: each node the world pass draws for has a renderer of its "
@@ -524,18 +533,18 @@ TEST_CASE("live2d: a model's mesh is uploaded once and let go when unused") {
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));
   TestPipelines pipelines;
-  REQUIRE(pipelines.init(device, shader, rhi::Format::RGBA8_UNORM));
+  REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
   renderer.set_pipelines(pipelines.mask, pipelines.models,
-                         rhi::Format::RGBA8_UNORM);
+                         gfx::format::RGBA8_UNORM);
 
   Frame first;
   add_boxes(first, {{{0.f, 0.f}, {1.f, 1.f}}});
@@ -550,19 +559,19 @@ TEST_CASE("live2d: a model's mesh is uploaded once and let go when unused") {
     graph.begin_frame();
     const rg::TextureId target = graph.create({
         .name = "live2d cache target",
-        .format = rhi::Format::RGBA8_UNORM,
+        .format = gfx::format::RGBA8_UNORM,
         .width = TARGET,
         .height = TARGET,
-        .usage = rhi::TextureUsage::RenderTarget,
+        .usage = gfx::texture_usage::RenderTarget,
     });
-    renderer.draw(device, graph, target, rhi::Format::RGBA8_UNORM, 0, frame);
+    renderer.draw(device, graph, target, gfx::format::RGBA8_UNORM, 0, frame);
   };
 
   draw(first);
   CHECK(graph.pass_count() == 0u);
   CHECK(renderer.cached_meshes() == 1u);
-  device.uploader().flush();
-  device.wait_idle();
+  gfx::wait_uploads(device);
+  gfx::wait_idle(device);
   draw(first);
   CHECK(graph.pass_count() == 1u);
   CHECK(renderer.cached_meshes() == 1u);
@@ -579,12 +588,12 @@ TEST_CASE("live2d: a model's mesh is uploaded once and let go when unused") {
   graph.shutdown();
   renderer.shutdown();
   pipelines.shutdown(device);
-  device.destroy_shader(shader);
+  gfx::destroy_shader(device, shader);
 }
 
 // Renders @p frame over black into a TARGET square whose camera maps 0..1 to
 // the whole of it, once its meshes are resident, and reads it back.
-nx::vector<u8> render(rhi::Device &device, ModelRenderer &renderer,
+nx::vector<u8> render(gfx::device &device, ModelRenderer &renderer,
                       const Frame &frame, usize &passes) {
   GpuCamera2D camera = {};
   glm::mat4 proj(1.f);
@@ -593,59 +602,64 @@ nx::vector<u8> render(rhi::Device &device, ModelRenderer &renderer,
   proj[3][0] = -1.f;
   proj[3][1] = -1.f;
   camera.view_proj = proj;
-  const rhi::BufferHandle cameras = device.create_buffer({
-      .name = "live2d cameras",
-      .size = sizeof(camera),
-      .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::DeviceAddress,
-      .memory = rhi::MemoryUsage::Upload,
-      .persistently_mapped = true,
-  });
+  const gfx::buffer_handle cameras =
+      gfx::create_buffer(device, {
+                                     .name = "live2d cameras",
+                                     .size = sizeof(camera),
+                                     .usage = gfx::buffer_usage::Storage |
+                                              gfx::buffer_usage::DeviceAddress,
+                                     .memory = gfx::memory_usage::Upload,
+                                     .persistently_mapped = true,
+                                 });
   REQUIRE(cameras.valid());
-  std::memcpy(device.buffer_mapped(cameras), &camera, sizeof(camera));
+  std::memcpy(gfx::buffer_mapped(device, cameras), &camera, sizeof(camera));
 
-  const rhi::TextureHandle target = device.create_texture({
-      .name = "live2d pass target",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = TARGET,
-      .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled |
-               rhi::TextureUsage::CopySrc,
-  });
+  const gfx::texture_handle target = gfx::create_texture(
+      device,
+      {
+          .name = "live2d pass target",
+          .format = gfx::format::RGBA8_UNORM,
+          .width = TARGET,
+          .height = TARGET,
+          .usage = gfx::texture_usage::RenderTarget |
+                   gfx::texture_usage::Sampled | gfx::texture_usage::CopySrc,
+      });
   REQUIRE(target.valid());
 
   upload_meshes(device, renderer, frame);
   rg::RenderGraph graph;
   REQUIRE(graph.init(&device));
-  rhi::CommandContext cmd;
-  REQUIRE(device.begin_headless_frame(cmd));
+  gfx::command_list *cmd = nullptr;
+  REQUIRE(((cmd = gfx::begin_headless_frame(device)) != nullptr));
   graph.begin_frame();
   const rg::TextureId imported = graph.import(
       nx::id_string::from_literal("live2d target"), target,
-      rhi::Extent2D{TARGET, TARGET}, rhi::ResourceState::Undefined);
+      gfx::extent2d{TARGET, TARGET}, gfx::resource_state::Undefined);
   graph.add_pass(
       "clear", rg::SetupFn([imported](rg::Builder &builder) {
-        builder.color(0, imported, rhi::clear_color(0.f, 0.f, 0.f, 1.f));
+        builder.color(0, imported, gfx::clear_color(0.f, 0.f, 0.f, 1.f));
       }),
-      rg::ExecuteFn([](rhi::CommandContext &, const rg::Resources &) {}));
-  renderer.draw(device, graph, imported, rhi::Format::RGBA8_UNORM,
-                device.buffer_address(cameras), frame);
+      rg::ExecuteFn([](gfx::command_list &, const rg::Resources &) {}));
+  renderer.draw(device, graph, imported, gfx::format::RGBA8_UNORM,
+                gfx::buffer_address(device, cameras), frame);
   passes = graph.pass_count();
   graph.compile();
-  graph.execute(cmd);
-  cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                  .from = rhi::ResourceState::ColorAttachment,
-                                  .to = rhi::ResourceState::CopySrc});
-  REQUIRE(device.end_headless_frame());
-  device.wait_idle();
+  graph.execute(*cmd);
+  gfx::barrier(
+      *cmd, gfx::texture_barrier{.texture = target,
+                                 .from = gfx::resource_state::ColorAttachment,
+                                 .to = gfx::resource_state::CopySrc});
+  REQUIRE(gfx::end_headless_frame(device));
+  gfx::wait_idle(device);
 
-  const rhi::ReadbackResult read = device.uploader().read_texture(target);
+  const gfx::readback_result read = gfx::read_texture(device, target);
   REQUIRE(read.data != nullptr);
-  device.uploader().wait(read.ticket);
+  gfx::wait_upload(device, read.ticket);
   nx::vector<u8> pixels(read.data,
                         read.data + nx::cast<usize>(TARGET) * TARGET * 4u);
   graph.shutdown();
-  device.destroy_texture(target);
-  device.destroy_buffer(cameras);
+  gfx::destroy_texture(device, target);
+  gfx::destroy_buffer(device, cameras);
   return pixels;
 }
 
@@ -658,25 +672,26 @@ void check_masked_halves(const std::span<const u32> atlas_sizes,
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
-  const rhi::SamplerHandle sampler = device.create_sampler({
-      .name = "live2d mask",
-      .address_u = rhi::AddressMode::ClampToEdge,
-      .address_v = rhi::AddressMode::ClampToEdge,
-  });
+  const gfx::sampler_handle sampler = gfx::create_sampler(
+      device, {
+                  .name = "live2d mask",
+                  .address_u = gfx::address_mode::ClampToEdge,
+                  .address_v = gfx::address_mode::ClampToEdge,
+              });
   REQUIRE(sampler.valid());
 
   ModelRenderer renderer;
-  REQUIRE(renderer.init(device, device.sampler_index(sampler)));
+  REQUIRE(renderer.init(device, gfx::sampler_index(device, sampler)));
   TestPipelines pipelines;
-  REQUIRE(pipelines.init(device, shader, rhi::Format::RGBA8_UNORM));
+  REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
   renderer.set_pipelines(pipelines.mask, pipelines.models,
-                         rhi::Format::RGBA8_UNORM);
+                         gfx::format::RGBA8_UNORM);
 
   const NxTexture2D<float4> white = NxTexture2D<float4>::none();
 
@@ -752,7 +767,7 @@ void check_masked_halves(const std::span<const u32> atlas_sizes,
 
   renderer.shutdown();
   pipelines.shutdown(device);
-  device.destroy_shader(shader);
+  gfx::destroy_shader(device, shader);
 }
 
 TEST_CASE("live2d: one multi-draw gives each draw its own mask") {
@@ -811,43 +826,45 @@ TEST_CASE(
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));
   TestPipelines pipelines;
-  REQUIRE(pipelines.init(device, shader, rhi::Format::RGBA8_UNORM));
+  REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
   renderer.set_pipelines(pipelines.mask, pipelines.models,
-                         rhi::Format::RGBA8_UNORM);
+                         gfx::format::RGBA8_UNORM);
 
   // A two-texel page: red on the left, green on the right.
-  const rhi::TextureHandle page = device.create_texture({
-      .name = "live2d page",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = 2,
-      .height = 1,
-      .usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::CopyDst,
-  });
+  const gfx::texture_handle page =
+      gfx::create_texture(device, {
+                                      .name = "live2d page",
+                                      .format = gfx::format::RGBA8_UNORM,
+                                      .width = 2,
+                                      .height = 1,
+                                      .usage = gfx::texture_usage::Sampled |
+                                               gfx::texture_usage::CopyDst,
+                                  });
   REQUIRE(page.valid());
   static constexpr u8 TEXELS[] = {255, 0, 0, 255, 0, 255, 0, 255};
-  const rhi::ImageSubresource whole = {
+  const gfx::image_subresource whole = {
       .offset = 0, .size = 8, .width = 2, .height = 1, .row_pitch = 8};
-  REQUIRE(device.uploader()
-              .upload_texture(page, TEXELS, std::span(&whole, 1u))
-              .ok());
-  const rhi::SamplerHandle nearest = device.create_sampler({
-      .name = "live2d nearest",
-      .min_filter = rhi::FilterMode::Nearest,
-      .mag_filter = rhi::FilterMode::Nearest,
-      .mip_filter = rhi::FilterMode::Nearest,
-  });
+  REQUIRE(
+      gfx::upload_texture(device, page, TEXELS, std::span(&whole, 1u)).ok());
+  const gfx::sampler_handle nearest =
+      gfx::create_sampler(device, {
+                                      .name = "live2d nearest",
+                                      .min_filter = gfx::filter_mode::Nearest,
+                                      .mag_filter = gfx::filter_mode::Nearest,
+                                      .mip_filter = gfx::filter_mode::Nearest,
+                                  });
   REQUIRE(nearest.valid());
   const NxTexture2D<float4> texture = NxTexture2D<float4>::from_indices(
-      device.texture_index(page), device.sampler_index(nearest));
+      gfx::texture_index(device, page), gfx::sampler_index(device, nearest));
 
   // Two bands of one model, each sampling its own texel; the model is drawn
   // at half size in the middle of the target.
@@ -897,6 +914,6 @@ TEST_CASE(
 
   renderer.shutdown();
   pipelines.shutdown(device);
-  device.destroy_shader(shader);
-  device.destroy_texture(page);
+  gfx::destroy_shader(device, shader);
+  gfx::destroy_texture(device, page);
 }

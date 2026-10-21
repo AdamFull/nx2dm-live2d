@@ -11,11 +11,14 @@
 #include "live2d/live2d_draw.h"
 #include "live2d/live2d_mask.h"
 #include "live2d/live2d_pass.h"
+#include "nx/gfx/gfx.h"
+#include "rendering/owned_device.h"
 #include "rendering/pipeline_test_utils.h"
-#include "rendering/rhi/rhi.h"
 
 #include <cstdlib>
 #include <cstring>
+
+namespace gfx = nx::gfx;
 
 namespace {
 
@@ -23,17 +26,15 @@ using namespace nxm::live2d;
 using namespace nxm::live2d_test;
 
 namespace r2d = nxe::r2d;
-namespace rhi = nxe::rhi;
-
 constexpr u32 TARGET = 256;
 constexpr u32 ATLAS = 512;
 
 struct TestDevice {
-  rhi::Device device;
+  nxe::test::OwnedDevice device;
   bool ready = false;
 
   TestDevice() {
-    rhi::DeviceDesc desc{};
+    gfx::device_desc desc{};
     desc.application_name = "nx live2d clip tests";
     ready = device.init(desc);
   }
@@ -45,7 +46,7 @@ struct TestDevice {
   TestDevice &operator=(const TestDevice &) = delete;
 };
 
-[[nodiscard]] rhi::ShaderHandle load_live2d_shader(rhi::Device &device) {
+[[nodiscard]] gfx::shader_handle load_live2d_shader(gfx::device &device) {
   const nx::string base = nx::string(NX_TEST_SHADER_DIR) + "/live2d/live2d";
   auto code = nx::fs::file_read(nx::fs::path_view(base + ".spv"));
   auto refl = nx::fs::file_read_text(nx::fs::path_view(base + ".refl.json"));
@@ -91,9 +92,9 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_live2d_shader(device);
+  const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
     SKIP("the module's shaders are not built in this configuration");
 
@@ -150,43 +151,50 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
     subject = largest;
   REQUIRE(subject < draws.size());
 
-  const rhi::TextureHandle atlas = device.create_texture({
-      .name = "live2d masks",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = ATLAS,
-      .height = ATLAS,
-      .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled |
-               rhi::TextureUsage::CopySrc,
-  });
+  const gfx::texture_handle atlas = gfx::create_texture(
+      device,
+      {
+          .name = "live2d masks",
+          .format = gfx::format::RGBA8_UNORM,
+          .width = ATLAS,
+          .height = ATLAS,
+          .usage = gfx::texture_usage::RenderTarget |
+                   gfx::texture_usage::Sampled | gfx::texture_usage::CopySrc,
+      });
   REQUIRE(atlas.valid());
-  const rhi::TextureHandle target = device.create_texture({
-      .name = "live2d clip target",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = TARGET,
-      .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::CopySrc,
-  });
+  const gfx::texture_handle target = gfx::create_texture(
+      device, {
+                  .name = "live2d clip target",
+                  .format = gfx::format::RGBA8_UNORM,
+                  .width = TARGET,
+                  .height = TARGET,
+                  .usage = gfx::texture_usage::RenderTarget |
+                           gfx::texture_usage::CopySrc,
+              });
   REQUIRE(target.valid());
 
-  const rhi::PipelineHandle mask_pipeline = nxe::test::compile_pipeline(device, {
-      .name = "live2d mask",
-      .vertex = {.shader = shader, .entry_point = "mask_vs"},
-      .fragment = {.shader = shader, .entry_point = "mask_fs"},
-      .color_formats = {rhi::Format::RGBA8_UNORM},
-      .color_count = 1,
-      .blend = {{.enabled = true,
-                 .mode = rhi::BlendMode::PremultipliedAdditive}},
-  });
+  const gfx::pipeline_handle mask_pipeline = nxe::test::compile_pipeline(
+      device, {
+                  .name = "live2d mask",
+                  .vertex = {.shader = shader, .entry_point = "mask_vs"},
+                  .fragment = {.shader = shader, .entry_point = "mask_fs"},
+                  .color_formats = {gfx::format::RGBA8_UNORM},
+                  .color_count = 1,
+                  .blend = {{.enabled = true,
+                             .mode = gfx::blend_mode::PremultipliedAdditive}},
+              });
   REQUIRE(mask_pipeline.valid());
 
-  const rhi::PipelineHandle model_pipeline = nxe::test::compile_pipeline(device, {
-      .name = "live2d model",
-      .vertex = {.shader = shader, .entry_point = "model_vs"},
-      .fragment = {.shader = shader, .entry_point = "model_fs"},
-      .color_formats = {rhi::Format::RGBA8_UNORM},
-      .color_count = 1,
-      .blend = {{.enabled = true, .mode = rhi::BlendMode::AlphaBlend}},
-  });
+  const gfx::pipeline_handle model_pipeline = nxe::test::compile_pipeline(
+      device,
+      {
+          .name = "live2d model",
+          .vertex = {.shader = shader, .entry_point = "model_vs"},
+          .fragment = {.shader = shader, .entry_point = "model_fs"},
+          .color_formats = {gfx::format::RGBA8_UNORM},
+          .color_count = 1,
+          .blend = {{.enabled = true, .mode = gfx::blend_mode::AlphaBlend}},
+      });
   REQUIRE(model_pipeline.valid());
 
   GpuCamera2D camera = {};
@@ -199,40 +207,44 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
 
   const auto upload = [&](const nx::string_view name, const void *const data,
                           const u64 bytes) {
-    const rhi::BufferHandle b = device.create_buffer({
-        .name = name,
-        .size = bytes,
-        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::DeviceAddress |
-                 rhi::BufferUsage::Indirect,
-        .memory = rhi::MemoryUsage::Upload,
-        .persistently_mapped = true,
-    });
+    const gfx::buffer_handle b = gfx::create_buffer(
+        device, {
+                    .name = name,
+                    .size = bytes,
+                    .usage = gfx::buffer_usage::Storage |
+                             gfx::buffer_usage::DeviceAddress |
+                             gfx::buffer_usage::Indirect,
+                    .memory = gfx::memory_usage::Upload,
+                    .persistently_mapped = true,
+                });
     REQUIRE(b.valid());
-    std::memcpy(device.buffer_mapped(b), data, bytes);
+    std::memcpy(gfx::buffer_mapped(device, b), data, bytes);
     return b;
   };
-  const rhi::BufferHandle cameras =
+  const gfx::buffer_handle cameras =
       upload("live2d cameras", &camera, sizeof(camera));
-  const rhi::BufferHandle positions =
+  const gfx::buffer_handle positions =
       upload("live2d positions", posed.positions.data(),
              nx::cast<u64>(posed.positions.size()) * sizeof(glm::vec2));
-  const rhi::BufferHandle uvs =
+  const gfx::buffer_handle uvs =
       upload("live2d uvs", mesh.uvs.data(),
              nx::cast<u64>(mesh.uvs.size()) * sizeof(glm::vec2));
-  const rhi::BufferHandle indices =
+  const gfx::buffer_handle indices =
       upload("live2d indices", mesh.indices.data(),
              nx::cast<u64>(mesh.indices.size()) * sizeof(u32));
-  const MeshAddress address = {.uvs = {device.buffer_address(uvs)},
-                               .indices = {device.buffer_address(indices)}};
+  const MeshAddress address = {
+      .uvs = {gfx::buffer_address(device, uvs)},
+      .indices = {gfx::buffer_address(device, indices)}};
 
-  const rhi::SamplerHandle sampler = device.create_sampler({
-      .name = "live2d mask",
-      .address_u = rhi::AddressMode::ClampToEdge,
-      .address_v = rhi::AddressMode::ClampToEdge,
-  });
+  const gfx::sampler_handle sampler = gfx::create_sampler(
+      device, {
+                  .name = "live2d mask",
+                  .address_u = gfx::address_mode::ClampToEdge,
+                  .address_v = gfx::address_mode::ClampToEdge,
+              });
   REQUIRE(sampler.valid());
   const NxTexture2D<float4> atlas_packed = NxTexture2D<float4>::from_indices(
-      device.texture_index(atlas), device.sampler_index(sampler));
+      gfx::texture_index(device, atlas), gfx::sampler_index(device, sampler));
   REQUIRE(atlas_packed.texture_index() != NX_TEXTURE_NONE);
   REQUIRE((atlas_packed.value & 0xFFFFu) != 0xFFFFu);
 
@@ -254,92 +266,96 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
     stream.build(frame, {&address, 1u}, ATLAS);
     REQUIRE(stream.atlases.size() == 1u);
     REQUIRE(stream.atlases[0] == glm::uvec2(ATLAS));
-    const rhi::BufferHandle records =
+    const gfx::buffer_handle records =
         upload("live2d records", stream.records.data(),
                nx::cast<u64>(stream.records.size()) * sizeof(GpuLive2DDraw));
-    const rhi::BufferHandle commands =
+    const gfx::buffer_handle commands =
         upload("live2d commands", stream.commands.data(),
                nx::cast<u64>(stream.commands.size()) *
-                   sizeof(rhi::DrawIndirectCommand));
-    constexpr u64 STRIDE = sizeof(rhi::DrawIndirectCommand);
+                   sizeof(gfx::draw_indirect_command));
+    constexpr u64 STRIDE = sizeof(gfx::draw_indirect_command);
 
-    rhi::CommandContext cmd;
-    REQUIRE(device.begin_headless_frame(cmd));
+    gfx::command_list *cmd = nullptr;
+    REQUIRE(((cmd = gfx::begin_headless_frame(device)) != nullptr));
 
-    cmd.barrier(rhi::TextureBarrier{.texture = atlas,
-                                    .from = rhi::ResourceState::Undefined,
-                                    .to = rhi::ResourceState::ColorAttachment});
-    rhi::RenderPassDesc mask_pass = {};
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = atlas,
+                                   .from = gfx::resource_state::Undefined,
+                                   .to = gfx::resource_state::ColorAttachment});
+    gfx::render_pass_desc mask_pass = {};
     mask_pass.name = "live2d masks";
     mask_pass.color[0].texture = atlas;
-    mask_pass.color[0].load = rhi::LoadOp::Clear;
-    mask_pass.color[0].store = rhi::StoreOp::Store;
-    mask_pass.color[0].clear = rhi::clear_color(0.f, 0.f, 0.f, 0.f);
+    mask_pass.color[0].load = gfx::load_op::Clear;
+    mask_pass.color[0].store = gfx::store_op::Store;
+    mask_pass.color[0].clear = gfx::clear_color(0.f, 0.f, 0.f, 0.f);
     mask_pass.color_count = 1;
-    cmd.begin_render_pass(mask_pass);
-    cmd.set_viewport(
-        {.width = nx::cast<f32>(ATLAS), .height = nx::cast<f32>(ATLAS)});
-    cmd.set_scissor({{0, 0}, {ATLAS, ATLAS}});
-    cmd.bind_pipeline(mask_pipeline);
+    gfx::begin_render_pass(*cmd, mask_pass);
+    gfx::set_viewport(
+        *cmd, {.width = nx::cast<f32>(ATLAS), .height = nx::cast<f32>(ATLAS)});
+    gfx::set_scissor(*cmd, {{0, 0}, {ATLAS, ATLAS}});
+    gfx::bind_pipeline(*cmd, mask_pipeline);
     {
       GpuLive2DPush push;
-      push.positions = {device.buffer_address(positions)};
-      push.draws = {device.buffer_address(records)};
-      cmd.push_constants(&push, sizeof(push));
+      push.positions = {gfx::buffer_address(device, positions)};
+      push.draws = {gfx::buffer_address(device, records)};
+      gfx::push_constants(*cmd, &push, sizeof(push));
       const u32 first = stream.atlas_first[0];
-      cmd.draw_indirect(commands, first * STRIDE, stream.atlas_first[1] - first,
-                        STRIDE);
+      gfx::draw_indirect(*cmd, commands, first * STRIDE,
+                         stream.atlas_first[1] - first, STRIDE);
     }
-    cmd.end_render_pass();
-    cmd.barrier(rhi::TextureBarrier{.texture = atlas,
-                                    .from = rhi::ResourceState::ColorAttachment,
-                                    .to = rhi::ResourceState::ShaderReadOnly});
+    gfx::end_render_pass(*cmd);
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = atlas,
+                                   .from = gfx::resource_state::ColorAttachment,
+                                   .to = gfx::resource_state::ShaderReadOnly});
 
-    cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                    .from = rhi::ResourceState::Undefined,
-                                    .to = rhi::ResourceState::ColorAttachment});
-    rhi::RenderPassDesc draw_pass = {};
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = target,
+                                   .from = gfx::resource_state::Undefined,
+                                   .to = gfx::resource_state::ColorAttachment});
+    gfx::render_pass_desc draw_pass = {};
     draw_pass.name = "live2d model";
     draw_pass.color[0].texture = target;
-    draw_pass.color[0].load = rhi::LoadOp::Clear;
-    draw_pass.color[0].store = rhi::StoreOp::Store;
-    draw_pass.color[0].clear = rhi::clear_color(0.f, 0.f, 0.f, 1.f);
+    draw_pass.color[0].load = gfx::load_op::Clear;
+    draw_pass.color[0].store = gfx::store_op::Store;
+    draw_pass.color[0].clear = gfx::clear_color(0.f, 0.f, 0.f, 1.f);
     draw_pass.color_count = 1;
-    cmd.begin_render_pass(draw_pass);
-    cmd.set_viewport(
-        {.width = nx::cast<f32>(TARGET), .height = nx::cast<f32>(TARGET)});
-    cmd.set_scissor({{0, 0}, {TARGET, TARGET}});
-    cmd.bind_pipeline(model_pipeline);
+    gfx::begin_render_pass(*cmd, draw_pass);
+    gfx::set_viewport(*cmd, {.width = nx::cast<f32>(TARGET),
+                             .height = nx::cast<f32>(TARGET)});
+    gfx::set_scissor(*cmd, {{0, 0}, {TARGET, TARGET}});
+    gfx::bind_pipeline(*cmd, model_pipeline);
     {
       GpuLive2DPush push;
-      push.cameras = {device.buffer_address(cameras)};
-      push.positions = {device.buffer_address(positions)};
-      push.draws = {device.buffer_address(records)};
+      push.cameras = {gfx::buffer_address(device, cameras)};
+      push.positions = {gfx::buffer_address(device, positions)};
+      push.draws = {gfx::buffer_address(device, records)};
       push.masks[0] = atlas_packed;
-      cmd.push_constants(&push, sizeof(push));
-      cmd.draw_indirect(commands, 0, stream.model_count(), STRIDE);
+      gfx::push_constants(*cmd, &push, sizeof(push));
+      gfx::draw_indirect(*cmd, commands, 0, stream.model_count(), STRIDE);
     }
-    cmd.end_render_pass();
-    cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                    .from = rhi::ResourceState::ColorAttachment,
-                                    .to = rhi::ResourceState::CopySrc});
-    REQUIRE(device.end_headless_frame());
-    device.wait_idle();
-    device.destroy_buffer(commands);
-    device.destroy_buffer(records);
+    gfx::end_render_pass(*cmd);
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = target,
+                                   .from = gfx::resource_state::ColorAttachment,
+                                   .to = gfx::resource_state::CopySrc});
+    REQUIRE(gfx::end_headless_frame(device));
+    gfx::wait_idle(device);
+    gfx::destroy_buffer(device, commands);
+    gfx::destroy_buffer(device, records);
 
     if (pass == Clipped) {
-      const rhi::ReadbackResult mask = device.uploader().read_texture(atlas);
+      const gfx::readback_result mask = gfx::read_texture(device, atlas);
       REQUIRE(mask.data != nullptr);
-      device.uploader().wait(mask.ticket);
+      gfx::wait_upload(device, mask.ticket);
       for (usize c = 0; c < 4; ++c)
         for (usize i = 0; i < nx::cast<usize>(ATLAS) * ATLAS; ++i)
           covered[c] += mask.data[i * 4 + c] > 8u ? 1u : 0u;
     }
 
-    const rhi::ReadbackResult pixels = device.uploader().read_texture(target);
+    const gfx::readback_result pixels = gfx::read_texture(device, target);
     REQUIRE(pixels.data != nullptr);
-    device.uploader().wait(pixels.ticket);
+    gfx::wait_upload(device, pixels.ticket);
     frames[pass].assign(pixels.data,
                         pixels.data + nx::cast<usize>(TARGET) * TARGET * 4);
 
@@ -374,15 +390,15 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
   CHECK(either(frames[Clipped], frames[Inverted]) > whole * 95u / 100u);
   CHECK(both(frames[Clipped], frames[Inverted]) < whole / 10u);
 
-  device.destroy_buffer(indices);
-  device.destroy_buffer(uvs);
-  device.destroy_buffer(positions);
-  device.destroy_buffer(cameras);
-  device.destroy_pipeline(model_pipeline);
-  device.destroy_pipeline(mask_pipeline);
-  device.destroy_texture(target);
-  device.destroy_texture(atlas);
-  device.destroy_shader(shader);
+  gfx::destroy_buffer(device, indices);
+  gfx::destroy_buffer(device, uvs);
+  gfx::destroy_buffer(device, positions);
+  gfx::destroy_buffer(device, cameras);
+  gfx::destroy_pipeline(device, model_pipeline);
+  gfx::destroy_pipeline(device, mask_pipeline);
+  gfx::destroy_texture(device, target);
+  gfx::destroy_texture(device, atlas);
+  gfx::destroy_shader(device, shader);
   asset = ModelAsset();
   nx::vfs::shutdown();
 }

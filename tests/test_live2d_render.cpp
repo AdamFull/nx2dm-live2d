@@ -8,14 +8,17 @@
 #include "core/foundation/vfs/vfs.h"
 #include "live2d/live2d_animator.h"
 #include "live2d/live2d_draw.h"
+#include "nx/gfx/gfx.h"
 #include "rendering/assets/image.h"
+#include "rendering/owned_device.h"
 #include "rendering/pipeline_test_utils.h"
-#include "rendering/rhi/rhi.h"
 
 #include <stb_image_write.h>
 
 #include <cstdlib>
 #include <cstring>
+
+namespace gfx = nx::gfx;
 
 namespace {
 
@@ -28,11 +31,11 @@ namespace rhi = nxe::rhi;
 constexpr u32 TARGET = 256;
 
 struct TestDevice {
-  rhi::Device device;
+  nxe::test::OwnedDevice device;
   bool ready = false;
 
   TestDevice() {
-    rhi::DeviceDesc desc{};
+    gfx::device_desc desc{};
     desc.application_name = "nx live2d tests";
     ready = device.init(desc);
   }
@@ -44,7 +47,7 @@ struct TestDevice {
   TestDevice &operator=(const TestDevice &) = delete;
 };
 
-[[nodiscard]] rhi::ShaderHandle load_mesh_shader(rhi::Device &device) {
+[[nodiscard]] gfx::shader_handle load_mesh_shader(gfx::device &device) {
   const nx::string base = nx::string(NX_TEST_SHADER_DIR) + "/mesh";
   auto code = nx::fs::file_read(nx::fs::path_view(base + ".spv"));
   auto refl = nx::fs::file_read_text(nx::fs::path_view(base + ".refl.json"));
@@ -130,9 +133,9 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_mesh_shader(device);
+  const gfx::shader_handle shader = load_mesh_shader(device);
   if (!shader.valid())
     SKIP("shaders are not built in this configuration");
 
@@ -147,23 +150,27 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
   REQUIRE(load_model(MODEL, {}, asset, error));
   Animator animator(asset);
 
-  const rhi::TextureHandle target = device.create_texture({
-      .name = "live2d target",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = TARGET,
-      .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::CopySrc,
-  });
+  const gfx::texture_handle target = gfx::create_texture(
+      device, {
+                  .name = "live2d target",
+                  .format = gfx::format::RGBA8_UNORM,
+                  .width = TARGET,
+                  .height = TARGET,
+                  .usage = gfx::texture_usage::RenderTarget |
+                           gfx::texture_usage::CopySrc,
+              });
   REQUIRE(target.valid());
 
-  const rhi::PipelineHandle pipeline = nxe::test::compile_pipeline(device, {
-      .name = "mesh",
-      .vertex = {.shader = shader, .entry_point = "vs_main"},
-      .fragment = {.shader = shader, .entry_point = "fs_main"},
-      .color_formats = {rhi::Format::RGBA8_UNORM},
-      .color_count = 1,
-      .blend = {{.enabled = true, .mode = rhi::BlendMode::AlphaBlend}},
-  });
+  const gfx::pipeline_handle pipeline = nxe::test::compile_pipeline(
+      device,
+      {
+          .name = "mesh",
+          .vertex = {.shader = shader, .entry_point = "vs_main"},
+          .fragment = {.shader = shader, .entry_point = "fs_main"},
+          .color_formats = {gfx::format::RGBA8_UNORM},
+          .color_count = 1,
+          .blend = {{.enabled = true, .mode = gfx::blend_mode::AlphaBlend}},
+      });
   REQUIRE(pipeline.valid());
 
   GpuCamera2D camera = {};
@@ -182,19 +189,21 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
 
   const auto upload = [&](const nx::string_view name, const void *const data,
                           const u64 bytes) {
-    const rhi::BufferHandle b = device.create_buffer({
-        .name = name,
-        .size = bytes,
-        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::DeviceAddress |
-                 rhi::BufferUsage::Indirect,
-        .memory = rhi::MemoryUsage::Upload,
-        .persistently_mapped = true,
-    });
+    const gfx::buffer_handle b = gfx::create_buffer(
+        device, {
+                    .name = name,
+                    .size = bytes,
+                    .usage = gfx::buffer_usage::Storage |
+                             gfx::buffer_usage::DeviceAddress |
+                             gfx::buffer_usage::Indirect,
+                    .memory = gfx::memory_usage::Upload,
+                    .persistently_mapped = true,
+                });
     REQUIRE(b.valid());
-    std::memcpy(device.buffer_mapped(b), data, bytes);
+    std::memcpy(gfx::buffer_mapped(device, b), data, bytes);
     return b;
   };
-  const rhi::BufferHandle cameras =
+  const gfx::buffer_handle cameras =
       upload("live2d cameras", &camera, sizeof(camera));
 
   nx::vector<u8> frames[2];
@@ -206,67 +215,69 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
     REQUIRE(emit_model(asset, view, channel) > 0u);
     REQUIRE(!channel.vertices.empty());
 
-    const rhi::BufferHandle vertices = upload(
+    const gfx::buffer_handle vertices = upload(
         "live2d vertices", channel.vertices.data(),
         nx::cast<u64>(channel.vertices.size()) * sizeof(r2d::MeshVertex));
-    const rhi::BufferHandle indices =
+    const gfx::buffer_handle indices =
         upload("live2d indices", channel.indices.data(),
                nx::cast<u64>(channel.indices.size()) * sizeof(u32));
 
     r2d::MeshStream stream;
     stream.build({channel.draws.data(), channel.draws.size()});
-    const rhi::BufferHandle records =
+    const gfx::buffer_handle records =
         upload("live2d draws", stream.records.data(),
                nx::cast<u64>(stream.records.size()) * sizeof(GpuMeshDraw2D));
-    const rhi::BufferHandle commands =
+    const gfx::buffer_handle commands =
         upload("live2d draw commands", stream.commands.data(),
                nx::cast<u64>(stream.commands.size()) *
-                   sizeof(rhi::DrawIndirectCommand));
+                   sizeof(gfx::draw_indirect_command));
 
     GpuMesh2DPush push;
-    push.cameras = {device.buffer_address(cameras)};
-    push.vertices = {device.buffer_address(vertices)};
-    push.indices = {device.buffer_address(indices)};
-    push.draws = {device.buffer_address(records)};
+    push.cameras = {gfx::buffer_address(device, cameras)};
+    push.vertices = {gfx::buffer_address(device, vertices)};
+    push.indices = {gfx::buffer_address(device, indices)};
+    push.draws = {gfx::buffer_address(device, records)};
 
-    rhi::CommandContext cmd;
-    REQUIRE(device.begin_headless_frame(cmd));
-    cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                    .from = rhi::ResourceState::Undefined,
-                                    .to = rhi::ResourceState::ColorAttachment});
-    rhi::RenderPassDesc render = {};
+    gfx::command_list *cmd = nullptr;
+    REQUIRE(((cmd = gfx::begin_headless_frame(device)) != nullptr));
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = target,
+                                   .from = gfx::resource_state::Undefined,
+                                   .to = gfx::resource_state::ColorAttachment});
+    gfx::render_pass_desc render = {};
     render.name = "live2d";
     render.color[0].texture = target;
-    render.color[0].load = rhi::LoadOp::Clear;
-    render.color[0].store = rhi::StoreOp::Store;
-    render.color[0].clear = rhi::clear_color(0.f, 0.f, 0.f, 1.f);
+    render.color[0].load = gfx::load_op::Clear;
+    render.color[0].store = gfx::store_op::Store;
+    render.color[0].clear = gfx::clear_color(0.f, 0.f, 0.f, 1.f);
     render.color_count = 1;
-    cmd.begin_render_pass(render);
-    cmd.set_viewport(
-        {.width = nx::cast<f32>(TARGET), .height = nx::cast<f32>(TARGET)});
-    cmd.set_scissor({{0, 0}, {TARGET, TARGET}});
-    cmd.bind_pipeline(pipeline);
-    cmd.push_constants(&push, sizeof(push));
-    cmd.draw_indirect(commands, 0, nx::cast<u32>(stream.commands.size()),
-                      sizeof(rhi::DrawIndirectCommand));
-    cmd.end_render_pass();
-    cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                    .from = rhi::ResourceState::ColorAttachment,
-                                    .to = rhi::ResourceState::CopySrc});
-    REQUIRE(device.end_headless_frame());
-    device.wait_idle();
+    gfx::begin_render_pass(*cmd, render);
+    gfx::set_viewport(*cmd, {.width = nx::cast<f32>(TARGET),
+                             .height = nx::cast<f32>(TARGET)});
+    gfx::set_scissor(*cmd, {{0, 0}, {TARGET, TARGET}});
+    gfx::bind_pipeline(*cmd, pipeline);
+    gfx::push_constants(*cmd, &push, sizeof(push));
+    gfx::draw_indirect(*cmd, commands, 0, nx::cast<u32>(stream.commands.size()),
+                       sizeof(gfx::draw_indirect_command));
+    gfx::end_render_pass(*cmd);
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = target,
+                                   .from = gfx::resource_state::ColorAttachment,
+                                   .to = gfx::resource_state::CopySrc});
+    REQUIRE(gfx::end_headless_frame(device));
+    gfx::wait_idle(device);
 
-    const rhi::ReadbackResult pixels = device.uploader().read_texture(target);
+    const gfx::readback_result pixels = gfx::read_texture(device, target);
     REQUIRE(pixels.data != nullptr);
-    device.uploader().wait(pixels.ticket);
+    gfx::wait_upload(device, pixels.ticket);
     frames[pass].assign(pixels.data,
                         pixels.data + nx::cast<usize>(TARGET) * TARGET * 4);
     dump(frames[pass].data(), pass);
 
-    device.destroy_buffer(commands);
-    device.destroy_buffer(records);
-    device.destroy_buffer(indices);
-    device.destroy_buffer(vertices);
+    gfx::destroy_buffer(device, commands);
+    gfx::destroy_buffer(device, records);
+    gfx::destroy_buffer(device, indices);
+    gfx::destroy_buffer(device, vertices);
   }
 
   const usize covered = lit(frames[0].data());
@@ -275,10 +286,10 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
 
   CHECK(differing(frames[0].data(), frames[1].data()) > covered / 50);
 
-  device.destroy_buffer(cameras);
-  device.destroy_pipeline(pipeline);
-  device.destroy_texture(target);
-  device.destroy_shader(shader);
+  gfx::destroy_buffer(device, cameras);
+  gfx::destroy_pipeline(device, pipeline);
+  gfx::destroy_texture(device, target);
+  gfx::destroy_shader(device, shader);
   asset = ModelAsset();
   nx::vfs::shutdown();
 }
@@ -289,9 +300,9 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
   TestDevice fixture;
   if (!fixture.ready)
     SKIP("no usable RHI device");
-  rhi::Device &device = fixture.device;
+  gfx::device &device = fixture.device;
 
-  const rhi::ShaderHandle shader = load_mesh_shader(device);
+  const gfx::shader_handle shader = load_mesh_shader(device);
   if (!shader.valid())
     SKIP("shaders are not built in this configuration");
 
@@ -301,35 +312,36 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
   REQUIRE(host != nullptr);
   nx::vfs::mount("/", host);
 
-  const rhi::SamplerHandle sampler = device.create_sampler({
-      .name = "live2d page",
-      .address_u = rhi::AddressMode::ClampToEdge,
-      .address_v = rhi::AddressMode::ClampToEdge,
-  });
+  const gfx::sampler_handle sampler = gfx::create_sampler(
+      device, {
+                  .name = "live2d page",
+                  .address_u = gfx::address_mode::ClampToEdge,
+                  .address_v = gfx::address_mode::ClampToEdge,
+              });
   REQUIRE(sampler.valid());
 
-  nx::vector<rhi::TextureHandle> pages;
+  nx::vector<gfx::texture_handle> pages;
   const auto resolve = [&](const nx::string_view path) -> NxTexture2D<float4> {
     const auto bytes = nx::vfs::read(path);
     if (!bytes)
       return NxTexture2D<float4>::none();
     auto image = rhi::load_image_from_memory(
         std::span<const u8>(bytes->data(), bytes->size()));
-    if (!image || image->format != rhi::Format::RGBA8_UNORM)
+    if (!image || image->format != gfx::format::RGBA8_UNORM)
       return NxTexture2D<float4>::none();
 
     shrink(*image, 2048);
-    const rhi::TextureHandle page =
-        device.create_texture(image->texture_desc(path));
+    const gfx::texture_handle page =
+        gfx::create_texture(device, image->texture_desc(path));
     if (!page.valid())
       return NxTexture2D<float4>::none();
-    if (!device.uploader().upload_texture(page, *image).ok()) {
-      device.destroy_texture(page);
+    if (!gfx::upload_texture(device, page, *image).ok()) {
+      gfx::destroy_texture(device, page);
       return NxTexture2D<float4>::none();
     }
     pages.push_back(page);
-    return NxTexture2D<float4>::from_indices(device.texture_index(page),
-                                             device.sampler_index(sampler));
+    return NxTexture2D<float4>::from_indices(
+        gfx::texture_index(device, page), gfx::sampler_index(device, sampler));
   };
 
   nx::string error;
@@ -343,23 +355,27 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
   Animator animator(asset);
   animator.update(0.f);
 
-  const rhi::TextureHandle target = device.create_texture({
-      .name = "live2d target",
-      .format = rhi::Format::RGBA8_UNORM,
-      .width = TARGET,
-      .height = TARGET,
-      .usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::CopySrc,
-  });
+  const gfx::texture_handle target = gfx::create_texture(
+      device, {
+                  .name = "live2d target",
+                  .format = gfx::format::RGBA8_UNORM,
+                  .width = TARGET,
+                  .height = TARGET,
+                  .usage = gfx::texture_usage::RenderTarget |
+                           gfx::texture_usage::CopySrc,
+              });
   REQUIRE(target.valid());
 
-  const rhi::PipelineHandle pipeline = nxe::test::compile_pipeline(device, {
-      .name = "mesh",
-      .vertex = {.shader = shader, .entry_point = "vs_main"},
-      .fragment = {.shader = shader, .entry_point = "fs_main"},
-      .color_formats = {rhi::Format::RGBA8_UNORM},
-      .color_count = 1,
-      .blend = {{.enabled = true, .mode = rhi::BlendMode::AlphaBlend}},
-  });
+  const gfx::pipeline_handle pipeline = nxe::test::compile_pipeline(
+      device,
+      {
+          .name = "mesh",
+          .vertex = {.shader = shader, .entry_point = "vs_main"},
+          .fragment = {.shader = shader, .entry_point = "fs_main"},
+          .color_formats = {gfx::format::RGBA8_UNORM},
+          .color_count = 1,
+          .blend = {{.enabled = true, .mode = gfx::blend_mode::AlphaBlend}},
+      });
   REQUIRE(pipeline.valid());
 
   GpuCamera2D camera = {};
@@ -378,84 +394,90 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
 
   const auto upload = [&](const nx::string_view name, const void *const data,
                           const u64 bytes) {
-    const rhi::BufferHandle b = device.create_buffer({
-        .name = name,
-        .size = bytes,
-        .usage = rhi::BufferUsage::Storage | rhi::BufferUsage::DeviceAddress |
-                 rhi::BufferUsage::Indirect,
-        .memory = rhi::MemoryUsage::Upload,
-        .persistently_mapped = true,
-    });
+    const gfx::buffer_handle b = gfx::create_buffer(
+        device, {
+                    .name = name,
+                    .size = bytes,
+                    .usage = gfx::buffer_usage::Storage |
+                             gfx::buffer_usage::DeviceAddress |
+                             gfx::buffer_usage::Indirect,
+                    .memory = gfx::memory_usage::Upload,
+                    .persistently_mapped = true,
+                });
     REQUIRE(b.valid());
-    std::memcpy(device.buffer_mapped(b), data, bytes);
+    std::memcpy(gfx::buffer_mapped(device, b), data, bytes);
     return b;
   };
-  const rhi::BufferHandle cameras =
+  const gfx::buffer_handle cameras =
       upload("live2d cameras", &camera, sizeof(camera));
 
   r2d::MeshChannel channel;
   REQUIRE(emit_model(asset, view, channel) > 0u);
-  const rhi::BufferHandle vertices =
+  const gfx::buffer_handle vertices =
       upload("live2d vertices", channel.vertices.data(),
              nx::cast<u64>(channel.vertices.size()) * sizeof(r2d::MeshVertex));
-  const rhi::BufferHandle indices =
+  const gfx::buffer_handle indices =
       upload("live2d indices", channel.indices.data(),
              nx::cast<u64>(channel.indices.size()) * sizeof(u32));
 
   r2d::MeshStream stream;
   stream.build({channel.draws.data(), channel.draws.size()});
-  const rhi::BufferHandle textured =
+  const gfx::buffer_handle textured =
       upload("live2d draws", stream.records.data(),
              nx::cast<u64>(stream.records.size()) * sizeof(GpuMeshDraw2D));
   for (GpuMeshDraw2D &record : stream.records)
     record.texture = NxTexture2D<float4>::none();
-  const rhi::BufferHandle untextured =
+  const gfx::buffer_handle untextured =
       upload("live2d silhouette draws", stream.records.data(),
              nx::cast<u64>(stream.records.size()) * sizeof(GpuMeshDraw2D));
-  const rhi::BufferHandle commands = upload(
-      "live2d draw commands", stream.commands.data(),
-      nx::cast<u64>(stream.commands.size()) * sizeof(rhi::DrawIndirectCommand));
+  const gfx::buffer_handle commands =
+      upload("live2d draw commands", stream.commands.data(),
+             nx::cast<u64>(stream.commands.size()) *
+                 sizeof(gfx::draw_indirect_command));
 
   GpuMesh2DPush push;
-  push.cameras = {device.buffer_address(cameras)};
-  push.vertices = {device.buffer_address(vertices)};
-  push.indices = {device.buffer_address(indices)};
+  push.cameras = {gfx::buffer_address(device, cameras)};
+  push.vertices = {gfx::buffer_address(device, vertices)};
+  push.indices = {gfx::buffer_address(device, indices)};
 
   enum Pass : u32 { Pages, Silhouette, PassCount };
   nx::vector<u8> frames[PassCount];
 
   for (u32 pass = 0; pass < PassCount; ++pass) {
-    rhi::CommandContext cmd;
-    REQUIRE(device.begin_headless_frame(cmd));
-    cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                    .from = rhi::ResourceState::Undefined,
-                                    .to = rhi::ResourceState::ColorAttachment});
-    rhi::RenderPassDesc render = {};
+    gfx::command_list *cmd = nullptr;
+    REQUIRE(((cmd = gfx::begin_headless_frame(device)) != nullptr));
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = target,
+                                   .from = gfx::resource_state::Undefined,
+                                   .to = gfx::resource_state::ColorAttachment});
+    gfx::render_pass_desc render = {};
     render.name = "live2d pages";
     render.color[0].texture = target;
-    render.color[0].load = rhi::LoadOp::Clear;
-    render.color[0].store = rhi::StoreOp::Store;
-    render.color[0].clear = rhi::clear_color(0.f, 0.f, 0.f, 1.f);
+    render.color[0].load = gfx::load_op::Clear;
+    render.color[0].store = gfx::store_op::Store;
+    render.color[0].clear = gfx::clear_color(0.f, 0.f, 0.f, 1.f);
     render.color_count = 1;
-    cmd.begin_render_pass(render);
-    cmd.set_viewport(
-        {.width = nx::cast<f32>(TARGET), .height = nx::cast<f32>(TARGET)});
-    cmd.set_scissor({{0, 0}, {TARGET, TARGET}});
-    cmd.bind_pipeline(pipeline);
-    push.draws = {device.buffer_address(pass == Pages ? textured : untextured)};
-    cmd.push_constants(&push, sizeof(push));
-    cmd.draw_indirect(commands, 0, nx::cast<u32>(stream.commands.size()),
-                      sizeof(rhi::DrawIndirectCommand));
-    cmd.end_render_pass();
-    cmd.barrier(rhi::TextureBarrier{.texture = target,
-                                    .from = rhi::ResourceState::ColorAttachment,
-                                    .to = rhi::ResourceState::CopySrc});
-    REQUIRE(device.end_headless_frame());
-    device.wait_idle();
+    gfx::begin_render_pass(*cmd, render);
+    gfx::set_viewport(*cmd, {.width = nx::cast<f32>(TARGET),
+                             .height = nx::cast<f32>(TARGET)});
+    gfx::set_scissor(*cmd, {{0, 0}, {TARGET, TARGET}});
+    gfx::bind_pipeline(*cmd, pipeline);
+    push.draws = {
+        gfx::buffer_address(device, pass == Pages ? textured : untextured)};
+    gfx::push_constants(*cmd, &push, sizeof(push));
+    gfx::draw_indirect(*cmd, commands, 0, nx::cast<u32>(stream.commands.size()),
+                       sizeof(gfx::draw_indirect_command));
+    gfx::end_render_pass(*cmd);
+    gfx::barrier(
+        *cmd, gfx::texture_barrier{.texture = target,
+                                   .from = gfx::resource_state::ColorAttachment,
+                                   .to = gfx::resource_state::CopySrc});
+    REQUIRE(gfx::end_headless_frame(device));
+    gfx::wait_idle(device);
 
-    const rhi::ReadbackResult pixels = device.uploader().read_texture(target);
+    const gfx::readback_result pixels = gfx::read_texture(device, target);
     REQUIRE(pixels.data != nullptr);
-    device.uploader().wait(pixels.ticket);
+    gfx::wait_upload(device, pixels.ticket);
     frames[pass].assign(pixels.data,
                         pixels.data + nx::cast<usize>(TARGET) * TARGET * 4);
     dump(frames[pass].data(), 2u + pass);
@@ -467,18 +489,18 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
 
   CHECK(art * 5 > shape * 3);
 
-  for (const rhi::TextureHandle page : pages)
-    device.destroy_texture(page);
-  device.destroy_buffer(commands);
-  device.destroy_buffer(untextured);
-  device.destroy_buffer(textured);
-  device.destroy_buffer(indices);
-  device.destroy_buffer(vertices);
-  device.destroy_buffer(cameras);
-  device.destroy_pipeline(pipeline);
-  device.destroy_texture(target);
-  device.destroy_sampler(sampler);
-  device.destroy_shader(shader);
+  for (const gfx::texture_handle page : pages)
+    gfx::destroy_texture(device, page);
+  gfx::destroy_buffer(device, commands);
+  gfx::destroy_buffer(device, untextured);
+  gfx::destroy_buffer(device, textured);
+  gfx::destroy_buffer(device, indices);
+  gfx::destroy_buffer(device, vertices);
+  gfx::destroy_buffer(device, cameras);
+  gfx::destroy_pipeline(device, pipeline);
+  gfx::destroy_texture(device, target);
+  gfx::destroy_sampler(device, sampler);
+  gfx::destroy_shader(device, shader);
   asset = ModelAsset();
   nx::vfs::shutdown();
 }
