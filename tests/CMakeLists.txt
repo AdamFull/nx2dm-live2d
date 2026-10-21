@@ -8,7 +8,7 @@ add_executable(nx_live2d_tests test_live2d_core.cpp test_live2d_assets.cpp
 nx_module_registry(nx_live2d_tests)
 
 target_link_libraries(nx_live2d_tests
-        PRIVATE nx::test nx::foundation nx::live2d nx::live2d_render nx::rhi
+        PRIVATE nx::test nx::foundation nx::live2d nx::live2d_render nx::gfx
         nx::stb nx::engine nx::compile_options)
 
 set(NX_LIVE2D_FIXTURE_DIR "" CACHE PATH
