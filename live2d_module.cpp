@@ -64,8 +64,9 @@ struct TargetModels {
   if (camera < packet.cameras.size()) {
     const GpuCamera2D &seen = packet.cameras[camera];
     view.pixels_per_unit =
-        0.5f * glm::abs(glm::vec2(seen.view_proj[0][0] * seen.viewport.x,
-                                  seen.view_proj[1][1] * seen.viewport.y));
+        0.5f *
+        glm::abs(glm::vec2(seen.view_proj.columns[0][0] * seen.viewport.x,
+                           seen.view_proj.columns[1][1] * seen.viewport.y));
   }
   return view;
 }

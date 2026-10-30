@@ -71,7 +71,7 @@ void place_in_clip(GpuLive2DDraw &record, const MaskTile &tile) noexcept {
   record.row0.z += shift.x;
   record.row1.z += shift.y;
   record.tile =
-      glm::vec4(tile.scale, tile.scale) * record.tile + glm::vec4(shift, shift);
+      float4(tile.scale, tile.scale) * record.tile + float4(shift, shift);
 }
 
 } // namespace
