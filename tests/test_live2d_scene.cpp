@@ -1,4 +1,5 @@
 
+#include "core/foundation/math/names.h"
 #include "framework/nxtest.h"
 
 #include "fixture.h"
@@ -64,25 +65,25 @@ TEST_CASE("live2d: a model's masks are sized to its size on screen") {
   // One unit across, 1.82 down.
   const CanvasInfo canvas{
       .width = 100.f, .height = 182.f, .pixels_per_unit = 100.f};
-  glm::mat3 world(1.f);
+  float3x3 world = float3x3::identity();
 
   // With no camera to measure against it keeps the layout's own size.
-  CHECK(mask_texels(layout, canvas, world, glm::vec2(0.f)) == 512u);
+  CHECK(mask_texels(layout, canvas, world, float2(0.f)) == 512u);
   // 182 px tall rounds up to 256.
-  CHECK(mask_texels(layout, canvas, world, glm::vec2(100.f)) == 256u);
+  CHECK(mask_texels(layout, canvas, world, float2(100.f)) == 256u);
   // Taller than the layout asks for: never above it.
-  CHECK(mask_texels(layout, canvas, world, glm::vec2(400.f)) == 512u);
+  CHECK(mask_texels(layout, canvas, world, float2(400.f)) == 512u);
 
   // Scaled to a tenth, 19 px tall, and held at the 64 px floor.
-  world[0] *= 0.1f;
-  world[1] *= 0.1f;
-  CHECK(mask_texels(layout, canvas, world, glm::vec2(100.f)) == 64u);
+  world.columns[0] *= 0.1f;
+  world.columns[1] *= 0.1f;
+  CHECK(mask_texels(layout, canvas, world, float2(100.f)) == 64u);
 
   // A wide stretch counts along the axis it stretches.
-  world = glm::mat3(1.f);
-  world[0] *= 5.f;
-  CHECK(mask_texels(layout, canvas, world, glm::vec2(60.f, 10.f)) == 512u);
-  CHECK(mask_texels(layout, canvas, world, glm::vec2(20.f, 10.f)) == 128u);
+  world = float3x3::identity();
+  world.columns[0] *= 5.f;
+  CHECK(mask_texels(layout, canvas, world, float2(60.f, 10.f)) == 512u);
+  CHECK(mask_texels(layout, canvas, world, float2(20.f, 10.f)) == 128u);
 }
 
 TEST_CASE("live2d: mask limits retain a safe minimum under memory pressure") {
@@ -252,15 +253,15 @@ TEST_CASE("live2d: the component's placement and scale reach the vertices") {
   REQUIRE(plain.positions.size() == big.positions.size());
   REQUIRE(plain.models.size() == 1u);
   REQUIRE(big.models.size() == 1u);
-  const glm::mat3 &unit = plain.models[0].world;
-  const glm::mat3 &quadruple = big.models[0].world;
+  const float3x3 &unit = plain.models[0].world;
+  const float3x3 &quadruple = big.models[0].world;
   for (usize i = 0; i < plain.positions.size(); ++i) {
     CHECK(plain.positions[i] == big.positions[i]);
-    const glm::vec2 a =
-        glm::vec2(unit * glm::vec3(plain.positions[i], 1.f)) - glm::vec2(0.5f);
-    const glm::vec2 b =
-        glm::vec2(quadruple * glm::vec3(big.positions[i], 1.f)) -
-        glm::vec2(0.5f);
+    const float2 a = nx::math::mul(unit, float3(plain.positions[i], 1.f)).xy() -
+                     float2(0.5f);
+    const float2 b =
+        nx::math::mul(quadruple, float3(big.positions[i], 1.f)).xy() -
+        float2(0.5f);
     CHECK(std::fabs(b.x - a.x * 4.f) < 1e-3f);
     CHECK(std::fabs(b.y - a.y * 4.f) < 1e-3f);
   }

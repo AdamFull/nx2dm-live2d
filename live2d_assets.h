@@ -6,7 +6,7 @@
 #include "core/foundation/vfs/vfs.h"
 #include "rendering/interop/nx_interop.h"
 
-#include <glm/vec2.hpp>
+#include "core/foundation/math/names.h"
 
 #include <optional>
 #include <span>
@@ -66,7 +66,7 @@ struct CanvasInfo {
 // (v = 0 at the top) and triangle indices, end to end. A drawable's indices
 // count from its own first vertex.
 struct ModelMesh {
-  nx::vector<glm::vec2> uvs;
+  nx::vector<float2> uvs;
   nx::vector<u32> indices;
   nx::vector<u32> first_vertex;
   nx::vector<u32> first_index;

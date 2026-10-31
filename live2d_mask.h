@@ -2,7 +2,7 @@
 
 #include "live2d/live2d_assets.h"
 
-#include <glm/mat4x4.hpp>
+#include "core/foundation/math/names.h"
 
 #include <span>
 
@@ -11,8 +11,8 @@ namespace nxm::live2d {
 struct MaskGroup {
   u32 atlas = 0;
   u32 channel = 0;
-  glm::mat4 to_mask{1.f};
-  glm::vec4 tile{-1.f, -1.f, 1.f, 1.f};
+  float4x4 to_mask = float4x4::identity();
+  float4 tile{-1.f, -1.f, 1.f, 1.f};
   std::span<const i32> shapes;
 };
 
@@ -21,7 +21,7 @@ struct MaskRef {
   u32 atlas = 0;
   u32 channel = 0;
   bool inverted = false;
-  glm::mat4 to_mask{1.f};
+  float4x4 to_mask = float4x4::identity();
 
   [[nodiscard]] bool clipped() const noexcept { return group >= 0; }
 };

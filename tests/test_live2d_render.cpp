@@ -1,4 +1,5 @@
 
+#include "core/foundation/math/names.h"
 #include "framework/nxtest.h"
 
 #include "fixture.h"
@@ -174,18 +175,18 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
   REQUIRE(pipeline.valid());
 
   GpuCamera2D camera = {};
-  glm::mat4 proj(1.f);
-  proj[0][0] = 2.f;
-  proj[1][1] = 2.f;
-  proj[3][0] = -1.f;
-  proj[3][1] = -1.f;
+  float4x4 proj = float4x4::identity();
+  proj.columns[0][0] = 2.f;
+  proj.columns[1][1] = 2.f;
+  proj.columns[3][0] = -1.f;
+  proj.columns[3][1] = -1.f;
   camera.view_proj = proj;
 
   ModelView view;
-  view.world[0][0] = 0.8f;
-  view.world[1][1] = 0.8f;
-  view.world[2][0] = 0.5f;
-  view.world[2][1] = 0.52f;
+  view.world.columns[0][0] = 0.8f;
+  view.world.columns[1][1] = 0.8f;
+  view.world.columns[2][0] = 0.5f;
+  view.world.columns[2][1] = 0.52f;
 
   const auto upload = [&](const nx::string_view name, const void *const data,
                           const u64 bytes) {
@@ -379,18 +380,18 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
   REQUIRE(pipeline.valid());
 
   GpuCamera2D camera = {};
-  glm::mat4 proj(1.f);
-  proj[0][0] = 2.f;
-  proj[1][1] = 2.f;
-  proj[3][0] = -1.f;
-  proj[3][1] = -1.f;
+  float4x4 proj = float4x4::identity();
+  proj.columns[0][0] = 2.f;
+  proj.columns[1][1] = 2.f;
+  proj.columns[3][0] = -1.f;
+  proj.columns[3][1] = -1.f;
   camera.view_proj = proj;
 
   ModelView view;
-  view.world[0][0] = 0.8f;
-  view.world[1][1] = 0.8f;
-  view.world[2][0] = 0.5f;
-  view.world[2][1] = 0.52f;
+  view.world.columns[0][0] = 0.8f;
+  view.world.columns[1][1] = 0.8f;
+  view.world.columns[2][0] = 0.5f;
+  view.world.columns[2][1] = 0.52f;
 
   const auto upload = [&](const nx::string_view name, const void *const data,
                           const u64 bytes) {

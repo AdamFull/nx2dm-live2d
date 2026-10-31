@@ -1,4 +1,5 @@
 
+#include "core/foundation/math/names.h"
 #include "framework/nxtest.h"
 
 #include "fixture.h"
@@ -115,10 +116,10 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
   REQUIRE(masks.active());
 
   ModelView view;
-  view.world[0][0] = 0.8f;
-  view.world[1][1] = 0.8f;
-  view.world[2][0] = 0.5f;
-  view.world[2][1] = 0.52f;
+  view.world.columns[0][0] = 0.8f;
+  view.world.columns[1][1] = 0.8f;
+  view.world.columns[2][0] = 0.5f;
+  view.world.columns[2][1] = 0.52f;
 
   // The model as the system hands it over: positions, draws and mask shapes.
   const ModelMesh &mesh = *asset.mesh();
@@ -198,11 +199,11 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
   REQUIRE(model_pipeline.valid());
 
   GpuCamera2D camera = {};
-  glm::mat4 proj(1.f);
-  proj[0][0] = 2.f;
-  proj[1][1] = 2.f;
-  proj[3][0] = -1.f;
-  proj[3][1] = -1.f;
+  float4x4 proj = float4x4::identity();
+  proj.columns[0][0] = 2.f;
+  proj.columns[1][1] = 2.f;
+  proj.columns[3][0] = -1.f;
+  proj.columns[3][1] = -1.f;
   camera.view_proj = proj;
 
   const auto upload = [&](const nx::string_view name, const void *const data,
@@ -225,10 +226,10 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
       upload("live2d cameras", &camera, sizeof(camera));
   const gfx::buffer_handle positions =
       upload("live2d positions", posed.positions.data(),
-             nx::cast<u64>(posed.positions.size()) * sizeof(glm::vec2));
+             nx::cast<u64>(posed.positions.size()) * sizeof(float2));
   const gfx::buffer_handle uvs =
       upload("live2d uvs", mesh.uvs.data(),
-             nx::cast<u64>(mesh.uvs.size()) * sizeof(glm::vec2));
+             nx::cast<u64>(mesh.uvs.size()) * sizeof(float2));
   const gfx::buffer_handle indices =
       upload("live2d indices", mesh.indices.data(),
              nx::cast<u64>(mesh.indices.size()) * sizeof(u32));
@@ -265,7 +266,7 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
     DrawStream stream;
     stream.build(frame, {&address, 1u}, ATLAS);
     REQUIRE(stream.atlases.size() == 1u);
-    REQUIRE(stream.atlases[0] == glm::uvec2(ATLAS));
+    REQUIRE(stream.atlases[0] == uint2(ATLAS));
     const gfx::buffer_handle records =
         upload("live2d records", stream.records.data(),
                nx::cast<u64>(stream.records.size()) * sizeof(GpuLive2DDraw));

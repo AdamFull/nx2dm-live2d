@@ -16,7 +16,7 @@
 #include "core/foundation/diagnostics/log.h"
 #include "core/foundation/strings/format.h"
 
-#include <glm/common.hpp>
+#include "core/foundation/math/names.h"
 
 namespace gfx = nx::gfx;
 
@@ -65,8 +65,8 @@ struct TargetModels {
     const GpuCamera2D &seen = packet.cameras[camera];
     view.pixels_per_unit =
         0.5f *
-        glm::abs(glm::vec2(seen.view_proj.columns[0][0] * seen.viewport.x,
-                           seen.view_proj.columns[1][1] * seen.viewport.y));
+        nx::math::abs(float2(seen.view_proj.columns[0][0] * seen.viewport.x,
+                             seen.view_proj.columns[1][1] * seen.viewport.y));
   }
   return view;
 }
@@ -116,7 +116,7 @@ public:
 #if NX_WITH_EDITOR
     ctx.add_picker(
         {.at = nxe::editor::Picker2D::At(
-             [this](const nxe::scene::Scene &scene, const glm::vec2 point,
+             [this](const nxe::scene::Scene &scene, const float2 point,
                     nx::vector<nxe::editor::PickHit> &out) {
                m_system.pick(scene.registry(), point,
                              [&](const nxe::scene::Entity e, const i32 layer) {
@@ -124,8 +124,8 @@ public:
                              });
              }),
          .within = nxe::editor::Picker2D::Within(
-             [this](const nxe::scene::Scene &scene, const glm::vec2 lo,
-                    const glm::vec2 hi, nx::vector<nxe::scene::Entity> &out) {
+             [this](const nxe::scene::Scene &scene, const float2 lo,
+                    const float2 hi, nx::vector<nxe::scene::Entity> &out) {
                m_system.pick_within(
                    scene.registry(), lo, hi,
                    [&](const nxe::scene::Entity e, i32) { out.push_back(e); });

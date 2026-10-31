@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/foundation/math/names.h"
 #include "live2d/live2d_component.h"
 #include "live2d/live2d_draw.h"
 #include "live2d/live2d_pass.h"
@@ -46,14 +47,14 @@ struct SceneView {
   const nxe::r2d::MaterialSystem *materials = nullptr;
   // Screen pixels per world unit along each axis; zero when unknown, which
   // renders masks at the resolution each model asks for.
-  glm::vec2 pixels_per_unit{0.f};
+  float2 pixels_per_unit{0.f};
 };
 
 // The mask atlas edge a model needs to match its size on screen: the next power
 // of two of its larger on-screen extent, within [64, the layout's own].
 [[nodiscard]] u32 mask_texels(const MaskLayout &masks, const CanvasInfo &canvas,
-                              const glm::mat3 &world,
-                              glm::vec2 pixels_per_unit) noexcept;
+                              const float3x3 &world,
+                              float2 pixels_per_unit) noexcept;
 
 class Live2DSystem {
 public:
@@ -83,12 +84,12 @@ public:
   using PickFn = nx::function_ref<void(nxe::scene::Entity, i32 layer)>;
   /// Each visible model of @p registry one of whose visible drawables holds
   /// @p world_point, with its layer, for the editor's picking.
-  void pick(const nxe::scene::registry_t &registry, glm::vec2 world_point,
+  void pick(const nxe::scene::registry_t &registry, float2 world_point,
             PickFn found) const;
   /// Each visible model whose visible bounds, where it is drawn, overlap the
   /// world rectangle from @p lo to @p hi.
-  void pick_within(const nxe::scene::registry_t &registry, glm::vec2 lo,
-                   glm::vec2 hi, PickFn found) const;
+  void pick_within(const nxe::scene::registry_t &registry, float2 lo, float2 hi,
+                   PickFn found) const;
 
   usize emit(nxe::scene::registry_t &registry, Frame &out,
              const SceneView &view);

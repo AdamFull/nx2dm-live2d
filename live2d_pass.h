@@ -9,7 +9,7 @@
 #include "core/foundation/core/callable.h"
 #include "core/foundation/strings/utf8_string.h"
 
-#include <glm/vec2.hpp>
+#include "core/foundation/math/names.h"
 
 #include <span>
 
@@ -22,13 +22,13 @@ struct FrameModel {
   nx::shared_ptr<const ModelMesh> mesh;
   /// Its first vertex in Frame::positions.
   u32 positions = 0;
-  glm::mat3 world{1.f};
+  float3x3 world = float3x3::identity();
   u32 camera = 0;
 };
 
 struct Frame {
   nx::vector<FrameModel> models;
-  nx::vector<glm::vec2> positions;
+  nx::vector<float2> positions;
   nx::vector<ModelDraw> draws;
   nx::vector<MaskShape> masks;
   nx::small_vector<u32, 16> atlas_sizes;
@@ -62,8 +62,8 @@ struct MeshAddress {
 // to [offset, offset + scale] of the shared one.
 struct MaskTile {
   u32 atlas = 0;
-  glm::vec2 scale{1.f};
-  glm::vec2 offset{0.f};
+  float2 scale{1.f};
+  float2 offset{0.f};
 };
 
 // Packs the frame's per-model mask atlases as tiles of as few shared atlases as
@@ -71,7 +71,7 @@ struct MaskTile {
 // @p tiles is indexed like frame.atlas_sizes.
 void pack_mask_atlases(std::span<const u32> sizes, u32 limit,
                        nx::small_vector<MaskTile, MAX_MASK_ATLASES> &tiles,
-                       nx::small_vector<glm::uvec2, MAX_MASK_ATLASES> &atlases);
+                       nx::small_vector<uint2, MAX_MASK_ATLASES> &atlases);
 
 // One record and one indirect command per draw, the command naming its record
 // by first_instance: the models' draws in order, then the mask shapes grouped
@@ -81,7 +81,7 @@ struct DrawStream {
   nx::vector<nx::gfx::draw_indirect_command> commands;
   nx::small_vector<u32, MAX_MASK_ATLASES + 1> atlas_first;
   nx::small_vector<MaskTile, MAX_MASK_ATLASES> tiles;
-  nx::small_vector<glm::uvec2, MAX_MASK_ATLASES> atlases;
+  nx::small_vector<uint2, MAX_MASK_ATLASES> atlases;
 
   [[nodiscard]] u32 model_count() const noexcept {
     return atlas_first.empty() ? nx::cast<u32>(records.size())

@@ -8,8 +8,7 @@
 #include <Model/CubismModel.hpp>
 #include <Rendering/csmBlendMode.hpp>
 
-#include <glm/common.hpp>
-#include <glm/matrix.hpp>
+#include "core/foundation/math/names.h"
 
 #include <algorithm>
 #include <cstring>
@@ -43,9 +42,9 @@ namespace core = Live2D::Cubism::Core;
 }
 
 [[nodiscard]] u32 tint(const core::csmVector4 &multiply, const f32 opacity,
-                       const glm::vec4 &view) noexcept {
-  return nx_pack_rgba8(glm::vec4(multiply.X * view.x, multiply.Y * view.y,
-                                 multiply.Z * view.z, opacity * view.w));
+                       const float4 &view) noexcept {
+  return nx_pack_rgba8(float4(multiply.X * view.x, multiply.Y * view.y,
+                              multiply.Z * view.z, opacity * view.w));
 }
 
 [[nodiscard]] bool uses_screen_colour(const core::csmVector4 &screen) noexcept {
@@ -53,14 +52,14 @@ namespace core = Live2D::Cubism::Core;
   return screen.X > EPSILON || screen.Y > EPSILON || screen.Z > EPSILON;
 }
 
-static_assert(sizeof(core::csmVector2) == sizeof(glm::vec2));
-static_assert(alignof(core::csmVector2) == alignof(glm::vec2));
+static_assert(sizeof(core::csmVector2) == sizeof(float2));
+static_assert(alignof(core::csmVector2) == alignof(float2));
 
-[[nodiscard]] glm::mat3 affine_of(const glm::mat4 &m) noexcept {
-  glm::mat3 out(1.f);
-  out[0] = glm::vec3(m[0][0], m[0][1], 0.f);
-  out[1] = glm::vec3(m[1][0], m[1][1], 0.f);
-  out[2] = glm::vec3(m[3][0], m[3][1], 1.f);
+[[nodiscard]] float3x3 affine_of(const float4x4 &m) noexcept {
+  float3x3 out = float3x3::identity();
+  out.columns[0] = float3(m.columns[0][0], m.columns[0][1], 0.f);
+  out.columns[1] = float3(m.columns[1][0], m.columns[1][1], 0.f);
+  out.columns[2] = float3(m.columns[3][0], m.columns[3][1], 1.f);
   return out;
 }
 }
@@ -86,24 +85,24 @@ DrawableMesh drawable_mesh(const ModelAsset &asset,
 
   const usize count = nx::cast<usize>(vertices);
   return {
-      {reinterpret_cast<const glm::vec2 *>(points), count},
-      {reinterpret_cast<const glm::vec2 *>(uvs), count},
+      {reinterpret_cast<const float2 *>(points), count},
+      {reinterpret_cast<const float2 *>(uvs), count},
       {source, nx::cast<usize>(indices)},
   };
 }
 
 nx::small_vector<nx::string_view, 4> hit_areas_at(const ModelAsset &asset,
-                                                  const glm::vec2 local) {
+                                                  const float2 local) {
   nx::small_vector<nx::string_view, 4> out;
   for (const HitArea &area : asset.hit_areas()) {
     const DrawableMesh mesh = drawable_mesh(asset, area.index);
     if (mesh.positions.empty())
       continue;
-    glm::vec2 low = mesh.positions[0];
-    glm::vec2 high = low;
-    for (const glm::vec2 point : mesh.positions) {
-      low = glm::min(low, point);
-      high = glm::max(high, point);
+    float2 low = mesh.positions[0];
+    float2 high = low;
+    for (const float2 point : mesh.positions) {
+      low = nx::math::min(low, point);
+      high = nx::math::max(high, point);
     }
     if (local.x >= low.x && local.x <= high.x && local.y >= low.y &&
         local.y <= high.y)
@@ -112,9 +111,8 @@ nx::small_vector<nx::string_view, 4> hit_areas_at(const ModelAsset &asset,
   return out;
 }
 
-bool drawable_covers(const ModelAsset &asset, const glm::vec2 local) noexcept {
-  const auto side = [](const glm::vec2 from, const glm::vec2 to,
-                       const glm::vec2 at) {
+bool drawable_covers(const ModelAsset &asset, const float2 local) noexcept {
+  const auto side = [](const float2 from, const float2 to, const float2 at) {
     return (to.x - from.x) * (at.y - from.y) -
            (to.y - from.y) * (at.x - from.x);
   };
@@ -129,9 +127,9 @@ bool drawable_covers(const ModelAsset &asset, const glm::vec2 local) noexcept {
       if (ia >= mesh.positions.size() || ib >= mesh.positions.size() ||
           ic >= mesh.positions.size())
         continue;
-      const glm::vec2 a = mesh.positions[ia];
-      const glm::vec2 b = mesh.positions[ib];
-      const glm::vec2 c = mesh.positions[ic];
+      const float2 a = mesh.positions[ia];
+      const float2 b = mesh.positions[ib];
+      const float2 c = mesh.positions[ic];
       const f32 ab = side(a, b, local);
       const f32 bc = side(b, c, local);
       const f32 ca = side(c, a, local);
@@ -143,25 +141,26 @@ bool drawable_covers(const ModelAsset &asset, const glm::vec2 local) noexcept {
   return false;
 }
 
-glm::mat3 model_placement(const Live2DModel &model,
-                          const nxe::scene::WorldTransform2D &node) noexcept {
+float3x3 model_placement(const Live2DModel &model,
+                         const nxe::scene::WorldTransform2D &node) noexcept {
   // As emit places it: the node's transform, its axes scaled.
-  glm::mat3 placed = node.world;
-  placed[0] *= model.scale;
-  placed[1] *= model.scale;
+  float3x3 placed = node.world;
+  placed.columns[0] *= model.scale;
+  placed.columns[1] *= model.scale;
   return placed;
 }
 
-std::optional<glm::vec2> model_point(const Live2DModel &model,
-                                     const nxe::scene::WorldTransform2D &node,
-                                     const glm::vec2 world) noexcept {
-  const glm::mat3 placed = model_placement(model, node);
-  const f32 determinant =
-      placed[0][0] * placed[1][1] - placed[1][0] * placed[0][1];
-  if (glm::abs(determinant) < 1e-12f)
+std::optional<float2> model_point(const Live2DModel &model,
+                                  const nxe::scene::WorldTransform2D &node,
+                                  const float2 world) noexcept {
+  const float3x3 placed = model_placement(model, node);
+  const f32 determinant = placed.columns[0][0] * placed.columns[1][1] -
+                          placed.columns[1][0] * placed.columns[0][1];
+  if (nx::math::abs(determinant) < 1e-12f)
     return std::nullopt;
-  const glm::vec3 local = glm::inverse(placed) * glm::vec3(world, 1.f);
-  return glm::vec2(local.x, local.y);
+  const float3 local =
+      nx::math::mul(nx::math::inverse(placed), float3(world, 1.f));
+  return float2(local.x, local.y);
 }
 
 bool drawable_visible(const ModelAsset &asset, const i32 drawable) noexcept {
@@ -275,10 +274,11 @@ usize walk(const ModelAsset &asset, const ModelView &view, Visit &&visit) {
 usize emit_model(const ModelAsset &asset, const ModelView &view,
                  r2d::MeshChannel &out) {
   const u32 layer = nx::cast<u32>(nx::clamp(view.layer, -32768, 32767) + 32768);
-  const u32 key = nx_make_sort_key(
-      layer,
-      r2d::quantize_depth(view.world[2][1], view.depth_min, view.depth_max),
-      0u);
+  const u32 key =
+      nx_make_sort_key(layer,
+                       r2d::quantize_depth(view.world.columns[2][1],
+                                           view.depth_min, view.depth_max),
+                       0u);
 
   nx::vector<r2d::MeshVertex> vertices;
   nx::vector<u32> indices;
@@ -294,9 +294,11 @@ usize emit_model(const ModelAsset &asset, const ModelView &view,
           const f32 x = source.positions[v].x;
           const f32 y = source.positions[v].y;
           r2d::MeshVertex vertex;
-          vertex.position = glm::vec2(
-              view.world[0][0] * x + view.world[1][0] * y + view.world[2][0],
-              view.world[0][1] * x + view.world[1][1] * y + view.world[2][1]);
+          vertex.position = float2(
+              view.world.columns[0][0] * x + view.world.columns[1][0] * y +
+                  view.world.columns[2][0],
+              view.world.columns[0][1] * x + view.world.columns[1][1] * y +
+                  view.world.columns[2][1]);
           vertex.uv = mesh.uvs[first + v];
           vertex.color = drawn.color;
           vertices.push_back(vertex);
@@ -346,7 +348,7 @@ usize emit_draws(const ModelAsset &asset, const ModelView &view,
 }
 
 void copy_positions(const ModelAsset &asset,
-                    const std::span<glm::vec2> out) noexcept {
+                    const std::span<float2> out) noexcept {
   const csm::CubismModel *const model = asset.model();
   const ModelMesh *const mesh = asset.mesh().get();
   if (model == nullptr || mesh == nullptr || out.size() < mesh->vertex_count())
@@ -361,7 +363,7 @@ void copy_positions(const ModelAsset &asset,
     const core::csmVector2 *const points = m->GetDrawableVertexPositions(d);
     if (vertices == 0u || points == nullptr)
       continue;
-    std::memcpy(out.data() + first, points, vertices * sizeof(glm::vec2));
+    std::memcpy(out.data() + first, points, vertices * sizeof(float2));
   }
 }
 

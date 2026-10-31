@@ -461,9 +461,11 @@ TEST_CASE("live2d: a model is picked where it draws, and not beside it") {
             3.f;
   }
   REQUIRE(local.has_value());
-  const float2 inside = float2(
-      model_placement(model, registry.get<nxe::scene::WorldTransform2D>(e)) *
-      float3(*local, 1.f));
+  const float2 inside =
+      nx::math::mul(
+          model_placement(model, registry.get<nxe::scene::WorldTransform2D>(e)),
+          float3(*local, 1.f))
+          .xy();
 
   const Live2DSystem system;
   nx::vector<nxe::scene::Entity> found;

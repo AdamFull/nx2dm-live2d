@@ -1,4 +1,5 @@
 
+#include "core/foundation/math/names.h"
 #include "framework/nxtest.h"
 
 #include "fixture.h"
@@ -109,8 +110,8 @@ struct TestPipelines {
 }
 
 struct Box {
-  glm::vec2 lo{0.f};
-  glm::vec2 hi{0.f};
+  float2 lo{0.f};
+  float2 hi{0.f};
 };
 
 // Adds a model whose drawables are @p boxes, two triangles each, with its
@@ -206,10 +207,10 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
   REQUIRE(masks.active());
 
   ModelView view;
-  view.world[0][0] = 0.8f;
-  view.world[1][1] = 0.8f;
-  view.world[2][0] = 0.5f;
-  view.world[2][1] = 0.52f;
+  view.world.columns[0][0] = 0.8f;
+  view.world.columns[1][1] = 0.8f;
+  view.world.columns[2][0] = 0.5f;
+  view.world.columns[2][1] = 0.52f;
 
   Frame frame;
   frame.atlas_sizes.push_back(ATLAS);
@@ -220,11 +221,11 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
   REQUIRE(emit_mask_shapes(asset, masks, 0, frame.masks) > 0u);
 
   GpuCamera2D camera = {};
-  glm::mat4 proj(1.f);
-  proj[0][0] = 2.f;
-  proj[1][1] = 2.f;
-  proj[3][0] = -1.f;
-  proj[3][1] = -1.f;
+  float4x4 proj = float4x4::identity();
+  proj.columns[0][0] = 2.f;
+  proj.columns[1][1] = 2.f;
+  proj.columns[3][0] = -1.f;
+  proj.columns[3][1] = -1.f;
   camera.view_proj = proj;
   const gfx::buffer_handle cameras =
       gfx::create_buffer(device, {
@@ -473,7 +474,7 @@ TEST_CASE("live2d: the draw stream groups masks by atlas after the model") {
   const u32 model = add_boxes(frame, {{{0.f, 0.f}, {1.f, 1.f}},
                                       {{1.f, 0.f}, {2.f, 1.f}},
                                       {{2.f, 0.f}, {3.f, 1.f}}});
-  frame.models[model].world[2] = glm::vec3(2.f, 3.f, 1.f);
+  frame.models[model].world.columns[2] = float3(2.f, 3.f, 1.f);
   frame.models[model].camera = 4;
   frame.draws.push_back({.model = model,
                          .drawable = 0,
@@ -513,8 +514,8 @@ TEST_CASE("live2d: the draw stream groups masks by atlas after the model") {
   }
   CHECK(stream.records[1].first_vertex == 4u);
   CHECK(stream.records[1].first_index == 6u);
-  CHECK(stream.records[0].world0 == glm::vec4(1.f, 0.f, 2.f, 0.f));
-  CHECK(stream.records[0].world1 == glm::vec4(0.f, 1.f, 3.f, 0.f));
+  CHECK(stream.records[0].world0 == float4(1.f, 0.f, 2.f, 0.f));
+  CHECK(stream.records[0].world1 == float4(0.f, 1.f, 3.f, 0.f));
   CHECK(stream.records[0].camera == 4u);
   CHECK(stream.records[0].color == 0x11223344u);
   CHECK(stream.records[0].mask == 1u);
@@ -596,11 +597,11 @@ TEST_CASE("live2d: a model's mesh is uploaded once and let go when unused") {
 nx::vector<u8> render(gfx::device &device, ModelRenderer &renderer,
                       const Frame &frame, usize &passes) {
   GpuCamera2D camera = {};
-  glm::mat4 proj(1.f);
-  proj[0][0] = 2.f;
-  proj[1][1] = 2.f;
-  proj[3][0] = -1.f;
-  proj[3][1] = -1.f;
+  float4x4 proj = float4x4::identity();
+  proj.columns[0][0] = 2.f;
+  proj.columns[1][1] = 2.f;
+  proj.columns[3][0] = -1.f;
+  proj.columns[3][1] = -1.f;
   camera.view_proj = proj;
   const gfx::buffer_handle cameras =
       gfx::create_buffer(device, {
@@ -704,10 +705,10 @@ void check_masked_halves(const std::span<const u32> atlas_sizes,
                                       {{-1.f, -1.f}, {1.f, 0.f}}});
   // Each half stretches across its whole mask, as a Cubism clip does, so
   // sampling a shared atlas without the tile placement reads both tiles.
-  glm::mat3 left(1.f);
-  left[0][0] = 2.f;
-  glm::mat3 right = left;
-  right[2][0] = -1.f;
+  float3x3 left = float3x3::identity();
+  left.columns[0][0] = 2.f;
+  float3x3 right = left;
+  right.columns[2][0] = -1.f;
   frame.draws.push_back(
       {.model = model,
        .drawable = 0,
@@ -784,41 +785,41 @@ TEST_CASE("live2d: masks sharing an atlas stay in their own tiles") {
 
 TEST_CASE("live2d: mask atlases pack as tiles of shared atlases") {
   nx::small_vector<MaskTile, MAX_MASK_ATLASES> tiles;
-  nx::small_vector<glm::uvec2, MAX_MASK_ATLASES> atlases;
+  nx::small_vector<uint2, MAX_MASK_ATLASES> atlases;
 
   static constexpr u32 TWELVE[] = {512, 512, 512, 512, 512, 512,
                                    512, 512, 512, 512, 512, 512};
   pack_mask_atlases(TWELVE, 2048, tiles, atlases);
   REQUIRE(atlases.size() == 1u);
-  CHECK(atlases[0] == glm::uvec2(2048, 1536));
+  CHECK(atlases[0] == uint2(2048, 1536));
   REQUIRE(tiles.size() == 12u);
-  CHECK(tiles[0].scale == glm::vec2(0.25f, 1.f / 3.f));
-  CHECK(tiles[0].offset == glm::vec2(0.f));
-  CHECK(tiles[5].offset == glm::vec2(0.25f, 1.f / 3.f));
-  CHECK(tiles[11].offset == glm::vec2(0.75f, 2.f / 3.f));
+  CHECK(tiles[0].scale == float2(0.25f, 1.f / 3.f));
+  CHECK(tiles[0].offset == float2(0.f));
+  CHECK(tiles[5].offset == float2(0.25f, 1.f / 3.f));
+  CHECK(tiles[11].offset == float2(0.75f, 2.f / 3.f));
 
   // Five of them balance into three columns rather than four and a straggler.
   static constexpr u32 FIVE[] = {512, 512, 512, 512, 512};
   pack_mask_atlases(FIVE, 2048, tiles, atlases);
   REQUIRE(atlases.size() == 1u);
-  CHECK(atlases[0] == glm::uvec2(1536, 1024));
+  CHECK(atlases[0] == uint2(1536, 1024));
 
   static constexpr u32 MIXED[] = {512, 256, 512};
   pack_mask_atlases(MIXED, 2048, tiles, atlases);
   REQUIRE(atlases.size() == 2u);
-  CHECK(atlases[0] == glm::uvec2(1024, 512));
-  CHECK(atlases[1] == glm::uvec2(256, 256));
+  CHECK(atlases[0] == uint2(1024, 512));
+  CHECK(atlases[1] == uint2(256, 256));
   CHECK(tiles[0].atlas == 0u);
   CHECK(tiles[1].atlas == 1u);
   CHECK(tiles[2].atlas == 0u);
-  CHECK(tiles[2].offset == glm::vec2(0.5f, 0.f));
+  CHECK(tiles[2].offset == float2(0.5f, 0.f));
 
   // A tile as big as the limit keeps an atlas to itself.
   static constexpr u32 FULL[] = {2048, 2048};
   pack_mask_atlases(FULL, 2048, tiles, atlases);
   REQUIRE(atlases.size() == 2u);
   CHECK(tiles[1].atlas == 1u);
-  CHECK(tiles[1].scale == glm::vec2(1.f));
+  CHECK(tiles[1].scale == float2(1.f));
 }
 
 TEST_CASE(
@@ -875,9 +876,9 @@ TEST_CASE(
   for (usize v = 0; v < mesh->uvs.size(); ++v)
     mesh->uvs[v] = {v < 4u ? 0.25f : 0.75f, 0.5f};
   frame.models[0].mesh = mesh;
-  frame.models[0].world[0][0] = 0.5f;
-  frame.models[0].world[1][1] = 0.5f;
-  frame.models[0].world[2] = glm::vec3(0.25f, 0.25f, 1.f);
+  frame.models[0].world.columns[0][0] = 0.5f;
+  frame.models[0].world.columns[1][1] = 0.5f;
+  frame.models[0].world.columns[2] = float3(0.25f, 0.25f, 1.f);
   for (u32 d = 0; d < 2u; ++d)
     frame.draws.push_back(
         {.model = 0, .drawable = d, .texture = texture, .color = 0xffffffffu});

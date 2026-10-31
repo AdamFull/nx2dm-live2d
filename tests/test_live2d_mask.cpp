@@ -1,4 +1,5 @@
 
+#include "core/foundation/math/names.h"
 #include "framework/nxtest.h"
 
 #include "fixture.h"
@@ -42,12 +43,11 @@ struct Loaded {
   Loaded &operator=(const Loaded &) = delete;
 };
 
-[[nodiscard]] glm::vec2 through(const glm::mat4 &m, const f32 x,
-                                const f32 y) noexcept {
-  const glm::vec4 p = m * glm::vec4(x, y, 0.f, 1.f);
+[[nodiscard]] float2 through(const float4x4 &m, const f32 x,
+                             const f32 y) noexcept {
+  const float4 p = nx::math::mul(m, float4(x, y, 0.f, 1.f));
   return {p.x, p.y};
 }
-
 }
 
 TEST_CASE("live2d: every clipped drawable is given a mask, and no other is") {
@@ -120,8 +120,8 @@ TEST_CASE("live2d: a mask's shapes reach the tile they are drawn into") {
       const DrawableMesh mesh = drawable_mesh(fixture.asset, shape);
       if (!mesh.valid())
         continue;
-      for (const glm::vec2 &point : mesh.positions) {
-        const glm::vec2 p = through(group.to_mask, point.x, point.y);
+      for (const float2 &point : mesh.positions) {
+        const float2 p = through(group.to_mask, point.x, point.y);
         inside +=
             p.x >= -1.f && p.x <= 1.f && p.y >= -1.f && p.y <= 1.f ? 1u : 0u;
         ++total;
@@ -148,8 +148,8 @@ TEST_CASE("live2d: a clipped drawable samples the tile its mask was drawn "
     if (!mesh.valid())
       continue;
 
-    for (const glm::vec2 &point : mesh.positions) {
-      const glm::vec2 uv = through(ref.to_mask, point.x, point.y);
+    for (const float2 &point : mesh.positions) {
+      const float2 uv = through(ref.to_mask, point.x, point.y);
       CHECK(uv.x >= 0.f);
       CHECK(uv.x <= 1.f);
       CHECK(uv.y >= 0.f);
@@ -166,18 +166,19 @@ TEST_CASE("live2d: the layout follows the pose rather than the bind") {
   REQUIRE(fixture.ok);
   REQUIRE(!fixture.masks.groups().empty());
 
-  const glm::mat4 before = fixture.masks.groups()[0].to_mask;
+  const float4x4 before = fixture.masks.groups()[0].to_mask;
 
   REQUIRE(fixture.animator.set_parameter("ParamAngleX", 30.f));
   fixture.animator.refresh();
   fixture.masks.update(fixture.asset);
   REQUIRE(!fixture.masks.groups().empty());
-  const glm::mat4 after = fixture.masks.groups()[0].to_mask;
+  const float4x4 after = fixture.masks.groups()[0].to_mask;
 
   f32 moved = 0.f;
   for (int c = 0; c < 4; ++c)
     for (int r = 0; r < 4; ++r)
-      moved = nx::max(moved, std::fabs(after[c][r] - before[c][r]));
+      moved =
+          nx::max(moved, std::fabs(after.columns[c][r] - before.columns[c][r]));
   CHECK(moved > 0.f);
 }
 

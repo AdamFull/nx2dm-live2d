@@ -1,4 +1,5 @@
 #include "live2d/live2d_mask.h"
+#include "core/foundation/math/names.h"
 
 #include "core/foundation/diagnostics/log.h"
 
@@ -22,12 +23,12 @@ public:
       : CubismClippingContext(indices, count) {}
 };
 
-[[nodiscard]] glm::mat4 to_glm(const csm::CubismMatrix44 &m) noexcept {
+[[nodiscard]] float4x4 to_glm(const csm::CubismMatrix44 &m) noexcept {
   const f32 *const a = const_cast<csm::CubismMatrix44 &>(m).GetArray();
-  glm::mat4 out(1.f);
+  float4x4 out = float4x4::identity();
   for (int column = 0; column < 4; ++column)
     for (int row = 0; row < 4; ++row)
-      out[column][row] = a[column * 4 + row];
+      out.columns[column][row] = a[column * 4 + row];
   return out;
 }
 

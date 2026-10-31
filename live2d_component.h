@@ -4,13 +4,13 @@
 #include "live2d/live2d_animator.h"
 #include "live2d/live2d_mask.h"
 
-#include <glm/vec4.hpp>
+#include "core/foundation/math/names.h"
 
 namespace nxm::live2d {
 
 struct Live2DModel {
   nx::string model;
-  glm::vec4 color{1.f, 1.f, 1.f, 1.f};
+  float4 color{1.f, 1.f, 1.f, 1.f};
   f32 scale = 1.f;
   f32 time_scale = 1.f;
   nx::string motion;

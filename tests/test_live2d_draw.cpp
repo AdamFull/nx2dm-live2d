@@ -1,4 +1,5 @@
 
+#include "core/foundation/math/names.h"
 #include "framework/nxtest.h"
 
 #include "fixture.h"
@@ -169,17 +170,17 @@ TEST_CASE("live2d: the world transform reaches every vertex") {
   REQUIRE(emit_model(fixture.asset, {}, at_origin) > 0u);
 
   ModelView view;
-  view.world[0][0] = 100.f;
-  view.world[1][1] = 100.f;
-  view.world[2][0] = 5.f;
-  view.world[2][1] = -3.f;
+  view.world.columns[0][0] = 100.f;
+  view.world.columns[1][1] = 100.f;
+  view.world.columns[2][0] = 5.f;
+  view.world.columns[2][1] = -3.f;
   r2d::MeshChannel placed;
   REQUIRE(emit_model(fixture.asset, view, placed) > 0u);
 
   REQUIRE(placed.vertices.size() == at_origin.vertices.size());
   for (usize i = 0; i < placed.vertices.size(); ++i) {
-    const glm::vec2 &before = at_origin.vertices[i].position;
-    const glm::vec2 &after = placed.vertices[i].position;
+    const float2 &before = at_origin.vertices[i].position;
+    const float2 &after = placed.vertices[i].position;
     CHECK(std::fabs(after.x - (before.x * 100.f + 5.f)) < 1e-3f);
     CHECK(std::fabs(after.y - (before.y * 100.f - 3.f)) < 1e-3f);
   }
@@ -194,7 +195,7 @@ TEST_CASE("live2d: opacity and tint reach the vertex colour") {
   REQUIRE(emit_model(fixture.asset, {}, plain) > 0u);
 
   ModelView half;
-  half.color = glm::vec4(1.f, 1.f, 1.f, 0.5f);
+  half.color = float4(1.f, 1.f, 1.f, 0.5f);
   r2d::MeshChannel faded;
   REQUIRE(emit_model(fixture.asset, half, faded) > 0u);
 

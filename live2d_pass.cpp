@@ -1,4 +1,5 @@
 #include "live2d/live2d_pass.h"
+#include "core/foundation/math/names.h"
 
 #include "core/foundation/diagnostics/log.h"
 #include "core/foundation/diagnostics/profiler.h"
@@ -35,13 +36,13 @@ gfx::blend_mode pipeline_blend(const r2d::MeshBlend blend) noexcept {
 
 namespace {
 
-void put_affine(GpuLive2DDraw &record, const glm::mat3 &m) noexcept {
-  record.row0 = glm::vec4(m[0][0], m[1][0], m[2][0], 0.f);
-  record.row1 = glm::vec4(m[0][1], m[1][1], m[2][1], 0.f);
+void put_affine(GpuLive2DDraw &record, const float3x3 &m) noexcept {
+  record.row0 = float4(m.columns[0][0], m.columns[1][0], m.columns[2][0], 0.f);
+  record.row1 = float4(m.columns[0][1], m.columns[1][1], m.columns[2][1], 0.f);
 }
 
-[[nodiscard]] glm::vec4 channel_vector(const u32 channel) noexcept {
-  glm::vec4 v(0.f);
+[[nodiscard]] float4 channel_vector(const u32 channel) noexcept {
+  float4 v(0.f);
   v[nx::cast<int>(nx::min(channel, 3u))] = 1.f;
   return v;
 }
@@ -65,7 +66,7 @@ void place_in_uv(GpuLive2DDraw &record, const MaskTile &tile) noexcept {
 }
 
 void place_in_clip(GpuLive2DDraw &record, const MaskTile &tile) noexcept {
-  const glm::vec2 shift = tile.scale - 1.f + 2.f * tile.offset;
+  const float2 shift = tile.scale - 1.f + 2.f * tile.offset;
   record.row0 *= tile.scale.x;
   record.row1 *= tile.scale.y;
   record.row0.z += shift.x;
@@ -76,10 +77,9 @@ void place_in_clip(GpuLive2DDraw &record, const MaskTile &tile) noexcept {
 
 } // namespace
 
-void pack_mask_atlases(
-    const std::span<const u32> sizes, const u32 limit,
-    nx::small_vector<MaskTile, MAX_MASK_ATLASES> &tiles,
-    nx::small_vector<glm::uvec2, MAX_MASK_ATLASES> &atlases) {
+void pack_mask_atlases(const std::span<const u32> sizes, const u32 limit,
+                       nx::small_vector<MaskTile, MAX_MASK_ATLASES> &tiles,
+                       nx::small_vector<uint2, MAX_MASK_ATLASES> &atlases) {
   tiles.clear();
   atlases.clear();
   const usize count = nx::min(sizes.size(), nx::cast<usize>(MAX_MASK_ATLASES));
@@ -106,16 +106,16 @@ void pack_mask_atlases(
           nx::min(nx::cast<u32>(members.size()) - start, per_atlas);
       const u32 rows = (held + per_row - 1u) / per_row;
       const u32 columns = (held + rows - 1u) / rows;
-      const glm::uvec2 extent(columns * size, rows * size);
-      const glm::vec2 span(extent);
+      const uint2 extent(columns * size, rows * size);
+      const float2 span(extent);
       const u32 atlas = nx::cast<u32>(atlases.size());
       atlases.push_back(extent);
       for (u32 j = 0; j < held; ++j)
         tiles[members[start + j]] = {
             .atlas = atlas,
-            .scale = glm::vec2(nx::cast<f32>(size)) / span,
-            .offset = glm::vec2(nx::cast<f32>((j % columns) * size),
-                                nx::cast<f32>((j / columns) * size)) /
+            .scale = float2(nx::cast<f32>(size)) / span,
+            .offset = float2(nx::cast<f32>((j % columns) * size),
+                             nx::cast<f32>((j / columns) * size)) /
                       span,
         };
     }
@@ -183,10 +183,10 @@ void DrawStream::build(const Frame &frame,
     GpuLive2DDraw &record = records.emplace_back();
     place_drawable(record, model, meshes[draw.model], draw.drawable);
     put_affine(record, draw.clip.to_mask);
-    record.world0 =
-        glm::vec4(model.world[0][0], model.world[1][0], model.world[2][0], 0.f);
-    record.world1 =
-        glm::vec4(model.world[0][1], model.world[1][1], model.world[2][1], 0.f);
+    record.world0 = float4(model.world.columns[0][0], model.world.columns[1][0],
+                           model.world.columns[2][0], 0.f);
+    record.world1 = float4(model.world.columns[0][1], model.world.columns[1][1],
+                           model.world.columns[2][1], 0.f);
     record.channel = channel_vector(draw.clip.channel);
     record.texture = draw.texture;
     record.camera = model.camera;
@@ -319,7 +319,7 @@ ModelRenderer::resolve(const nx::shared_ptr<const ModelMesh> &mesh) {
   cached.mesh = mesh;
   cached.used = m_frame;
   cached.uvs = upload("live2d uvs", mesh->uvs.data(),
-                      nx::cast<u64>(mesh->uvs.size()) * sizeof(glm::vec2),
+                      nx::cast<u64>(mesh->uvs.size()) * sizeof(float2),
                       cached.uv_upload);
   cached.indices = upload("live2d indices", mesh->indices.data(),
                           nx::cast<u64>(mesh->indices.size()) * sizeof(u32),
@@ -376,7 +376,7 @@ void ModelRenderer::draw(gfx::device &device, rg::RenderGraph &graph,
   m_ring.next_frame();
   const u64 positions =
       m_ring.write(POSITIONS, frame.positions.data(),
-                   nx::cast<u64>(frame.positions.size()) * sizeof(glm::vec2));
+                   nx::cast<u64>(frame.positions.size()) * sizeof(float2));
   if (positions == 0)
     return;
 
@@ -394,7 +394,7 @@ void ModelRenderer::draw(gfx::device &device, rg::RenderGraph &graph,
   const gfx::buffer_handle commands = m_ring.buffer(COMMANDS);
 
   nx::small_vector<rg::TextureId, MAX_MASK_ATLASES> atlases;
-  for (const glm::uvec2 extent : m_stream.atlases)
+  for (const uint2 extent : m_stream.atlases)
     atlases.push_back(graph.create({
         .name = "live2d masks",
         .format = gfx::format::RGBA8_UNORM,
@@ -405,7 +405,7 @@ void ModelRenderer::draw(gfx::device &device, rg::RenderGraph &graph,
 
   for (usize atlas_index = 0; atlas_index < atlases.size(); ++atlas_index) {
     const rg::TextureId atlas = atlases[atlas_index];
-    const glm::uvec2 extent = m_stream.atlases[atlas_index];
+    const uint2 extent = m_stream.atlases[atlas_index];
     const u32 first = m_stream.atlas_first[atlas_index];
     const u32 count = m_stream.atlas_first[atlas_index + 1u] - first;
     graph.add_pass(
