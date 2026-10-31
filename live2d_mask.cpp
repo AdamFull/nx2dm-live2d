@@ -23,7 +23,7 @@ public:
       : CubismClippingContext(indices, count) {}
 };
 
-[[nodiscard]] float4x4 to_glm(const csm::CubismMatrix44 &m) noexcept {
+[[nodiscard]] float4x4 to_matrix(const csm::CubismMatrix44 &m) noexcept {
   const f32 *const a = const_cast<csm::CubismMatrix44 &>(m).GetArray();
   float4x4 out = float4x4::identity();
   for (int column = 0; column < 4; ++column)
@@ -178,7 +178,7 @@ void MaskLayout::update(const ModelAsset &asset) {
     m_groups.push_back({
         .atlas = nx::cast<u32>(cc->_bufferIndex),
         .channel = nx::cast<u32>(cc->_layoutChannelIndex),
-        .to_mask = to_glm(cc->_matrixForMask),
+        .to_mask = to_matrix(cc->_matrixForMask),
         .tile = {tile->X * 2.f - 1.f, tile->Y * 2.f - 1.f,
                  (tile->X + tile->Width) * 2.f - 1.f,
                  (tile->Y + tile->Height) * 2.f - 1.f},
@@ -213,7 +213,7 @@ void MaskLayout::update(const ModelAsset &asset) {
         .channel = nx::cast<u32>(cc->_layoutChannelIndex),
         .inverted =
             model->GetDrawableInvertedMask(nx::cast<csm::csmInt32>(d)) != 0,
-        .to_mask = to_glm(cc->_matrixForDraw),
+        .to_mask = to_matrix(cc->_matrixForDraw),
     };
   }
 }
