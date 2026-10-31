@@ -47,8 +47,8 @@ struct World {
     const scene::Entity e = registry.create();
     scene::WorldTransform2D &node =
         registry.emplace<scene::WorldTransform2D>(e);
-    node.world[2][0] = 0.5f;
-    node.world[2][1] = 0.5f;
+    node.world.columns[2][0] = 0.5f;
+    node.world.columns[2][1] = 0.5f;
     Live2DModel &model = registry.emplace<Live2DModel>(e);
     model.model = nx::string(path);
     model.scale = scale;
@@ -428,7 +428,7 @@ TEST_CASE("live2d: models built on the pool emit what one thread does") {
   world.system.set_mask_limits(512, two_atlases, 2);
   for (u32 i = 0; i < 5; ++i) {
     const scene::Entity e = world.place(MODEL);
-    world.registry.get<scene::WorldTransform2D>(e).world[2][0] =
+    world.registry.get<scene::WorldTransform2D>(e).world.columns[2][0] =
         nx::cast<f32>(i) * 0.3f;
   }
   REQUIRE(world.system.load_pending(world.registry) == 5u);

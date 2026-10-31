@@ -7,7 +7,7 @@
 #include "live2d/live2d_draw.h"
 #include "live2d/live2d_system.h"
 
-#include <glm/common.hpp>
+#include "core/foundation/math/names.h"
 
 #include <optional>
 
@@ -393,19 +393,19 @@ TEST_CASE("live2d: a hit area is where its drawable is in the pose") {
 
   const DrawableMesh mesh = drawable_mesh(asset, body.index);
   REQUIRE_FALSE(mesh.positions.empty());
-  glm::vec2 low = mesh.positions[0];
-  glm::vec2 high = low;
-  for (const glm::vec2 point : mesh.positions) {
-    low = glm::min(low, point);
-    high = glm::max(high, point);
+  float2 low = mesh.positions[0];
+  float2 high = low;
+  for (const float2 point : mesh.positions) {
+    low = nx::math::min(low, point);
+    high = nx::math::max(high, point);
   }
-  const glm::vec2 middle = (low + high) * 0.5f;
+  const float2 middle = (low + high) * 0.5f;
   const auto inside = hit_areas_at(asset, middle);
   REQUIRE(inside.size() == 1u);
   CHECK(inside[0] == "Body");
   CHECK(hit_areas_at(asset, low).size() == 1u);
   CHECK(hit_areas_at(asset, high).size() == 1u);
-  const glm::vec2 span = high - low;
+  const float2 span = high - low;
   CHECK(hit_areas_at(asset, low - span * 0.01f).empty());
   CHECK(hit_areas_at(asset, {high.x + span.x * 0.01f, middle.y}).empty());
   CHECK(hit_areas_at(asset, {middle.x, high.y + span.y * 0.01f}).empty());
@@ -416,10 +416,10 @@ TEST_CASE("live2d: a hit area is where its drawable is in the pose") {
   Live2DModel model;
   model.scale = 2.f;
   nxe::scene::WorldTransform2D node;
-  node.world[2] = glm::vec3(3.f, -1.f, 1.f);
+  node.world.columns[2] = float3(3.f, -1.f, 1.f);
   // Off both axes, so neither one's scale can go unseen.
-  const glm::vec2 point(0.25f, -0.4f);
-  const std::optional<glm::vec2> local =
+  const float2 point(0.25f, -0.4f);
+  const std::optional<float2> local =
       model_point(model, node, {3.f + point.x * 2.f, -1.f + point.y * 2.f});
   REQUIRE(local.has_value());
   CHECK(local->x == nxtest::Approx(point.x).margin(1e-4f));
@@ -438,8 +438,8 @@ TEST_CASE("live2d: a model is picked where it draws, and not beside it") {
       {.name = "WorldTransform2D"});
   Live2DSystem::register_components(registry);
   const nxe::scene::Entity e = registry.create();
-  registry.emplace<nxe::scene::WorldTransform2D>(e).world[2] =
-      glm::vec3(3.f, -1.f, 1.f);
+  registry.emplace<nxe::scene::WorldTransform2D>(e).world.columns[2] =
+      float3(3.f, -1.f, 1.f);
   Live2DModel &model = registry.emplace<Live2DModel>(e);
   model.scale = 2.f;
   Live2DRuntime &runtime = registry.emplace<Live2DRuntime>(e);
@@ -450,7 +450,7 @@ TEST_CASE("live2d: a model is picked where it draws, and not beside it") {
 
   // The middle of the first triangle a visible drawable draws, where the
   // model is placed.
-  std::optional<glm::vec2> local;
+  std::optional<float2> local;
   for (i32 d = 0; !local && d < nx::cast<i32>(runtime.asset.drawable_count());
        ++d) {
     const DrawableMesh mesh = drawable_mesh(runtime.asset, d);
@@ -461,9 +461,9 @@ TEST_CASE("live2d: a model is picked where it draws, and not beside it") {
             3.f;
   }
   REQUIRE(local.has_value());
-  const glm::vec2 inside = glm::vec2(
+  const float2 inside = float2(
       model_placement(model, registry.get<nxe::scene::WorldTransform2D>(e)) *
-      glm::vec3(*local, 1.f));
+      float3(*local, 1.f));
 
   const Live2DSystem system;
   nx::vector<nxe::scene::Entity> found;
@@ -476,8 +476,8 @@ TEST_CASE("live2d: a model is picked where it draws, and not beside it") {
   found.clear();
   system.pick(registry, {-5000.f, -5000.f}, collect);
   CHECK(found.empty());
-  system.pick_within(registry, inside - glm::vec2(0.01f),
-                     inside + glm::vec2(0.01f), collect);
+  system.pick_within(registry, inside - float2(0.01f), inside + float2(0.01f),
+                     collect);
   REQUIRE(found.size() == 1u);
   CHECK(found.front() == e);
   found.clear();
