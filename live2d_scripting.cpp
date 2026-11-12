@@ -120,6 +120,23 @@ void expose_live2d_services(nxe::script::Host &host, nxe::ModuleContext &ctx) {
                    model->voice = voice.raw();
                    return true;
                  });
+
+  // A model counts once its texture pages have arrived too, so it is not
+  // shown blank; one that failed to load is not loading either.
+  host.expose_as("live2d_loading", [&ctx](const sys::Entity e) {
+    if (model_of(ctx, e) == nullptr)
+      return false;
+    const Live2DRuntime *const runtime =
+        ctx.scene().registry().try_get<Live2DRuntime>(e);
+    if (runtime == nullptr)
+      return true;
+    if (!runtime->ready())
+      return runtime->load_failures == 0;
+    for (const NxTexture2D<float4> page : runtime->asset.textures())
+      if (!page.is_valid())
+        return true;
+    return false;
+  });
 }
 
 usize drive_lip_sync(nxe::ModuleContext &ctx, Live2DSystem &system) {

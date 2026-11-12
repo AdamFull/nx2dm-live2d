@@ -43,6 +43,10 @@
     {
       "name": "live2d_speak",
       "signature": "(number,string)->(boolean)"
+    },
+    {
+      "name": "live2d_loading",
+      "signature": "(number)->(boolean)"
     }
   ]
 }
