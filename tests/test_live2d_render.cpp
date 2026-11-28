@@ -138,7 +138,7 @@ TEST_CASE("live2d: a model reaches the framebuffer, and driving it changes "
 
   const gfx::shader_handle shader = load_mesh_shader(device);
   if (!shader.valid())
-    SKIP("shaders are not built in this configuration");
+    SKIP_UNBUILT("shaders are not built in this configuration");
 
   nx::vfs::initialize();
   nx::vfs::Device *const host =
@@ -305,7 +305,7 @@ TEST_CASE("live2d: a model's own pages land on it, not on the empty half of "
 
   const gfx::shader_handle shader = load_mesh_shader(device);
   if (!shader.valid())
-    SKIP("shaders are not built in this configuration");
+    SKIP_UNBUILT("shaders are not built in this configuration");
 
   nx::vfs::initialize();
   nx::vfs::Device *const host =

@@ -172,7 +172,7 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   const gfx::sampler_handle sampler = gfx::create_sampler(
       device, {
@@ -310,7 +310,7 @@ TEST_CASE("live2d: a renderer with nothing to draw records no passes") {
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));
@@ -336,7 +336,7 @@ TEST_CASE("live2d: the renderer records every mask atlas") {
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));
@@ -382,7 +382,7 @@ TEST_CASE("live2d: renderers named apart draw one frame into two targets") {
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   TestPipelines pipelines;
   REQUIRE(pipelines.init(device, shader, gfx::format::RGBA8_UNORM));
@@ -538,7 +538,7 @@ TEST_CASE("live2d: a model's mesh is uploaded once and let go when unused") {
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));
@@ -677,7 +677,7 @@ void check_masked_halves(const std::span<const u32> atlas_sizes,
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   const gfx::sampler_handle sampler = gfx::create_sampler(
       device, {
@@ -831,7 +831,7 @@ TEST_CASE(
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   ModelRenderer renderer;
   REQUIRE(renderer.init(device, 0));

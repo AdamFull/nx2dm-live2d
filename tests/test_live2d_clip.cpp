@@ -97,7 +97,7 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
 
   const gfx::shader_handle shader = load_live2d_shader(device);
   if (!shader.valid())
-    SKIP("the module's shaders are not built in this configuration");
+    SKIP_UNBUILT("the module's shaders are not built in this configuration");
 
   nx::vfs::initialize();
   nx::vfs::Device *const host =
