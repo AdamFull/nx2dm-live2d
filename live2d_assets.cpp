@@ -102,6 +102,9 @@ public:
   }
   [[nodiscard]] std::optional<nx::blob<u8>> read(const nx::string_view path,
                                                  const u64 max_bytes) override {
+    const nx::vfs::FileInfo info = nx::vfs::stat(path);
+    if (!info.exists || info.is_directory || info.size > max_bytes)
+      return std::nullopt;
     auto bytes = nx::vfs::read(path);
     if (!bytes || bytes->size() > max_bytes)
       return std::nullopt;
