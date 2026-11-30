@@ -16,6 +16,7 @@ namespace nxm::live2d {
 namespace {
 
 using nxe::AssetPreviewChoice;
+using nxe::AssetPreviewControl;
 using nxe::AssetPreviewList;
 using nxe::AssetPreviewState;
 
@@ -61,6 +62,7 @@ void describe(nxe::scene::Scene &scene, const nxe::scene::Entity e,
     return;
   }
   out.status = AssetPreviewState::Status::Shown;
+  out.controls = AssetPreviewControl::Loop | AssetPreviewControl::Speed;
   const ModelAsset &asset = runtime->asset;
   const Animator &animator = runtime->animator;
 
