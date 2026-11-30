@@ -60,6 +60,7 @@ bool Animator::play(const nx::string_view group, const i32 index,
   m_motion_group = nx::string(group);
   m_motion_index = index;
   m_motion_loop = loop;
+  m_motion_start = m_elapsed;
   return true;
 }
 

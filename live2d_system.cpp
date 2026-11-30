@@ -227,6 +227,7 @@ usize Live2DSystem::take_loads(scene::registry_t &registry) {
 void Live2DSystem::fail_load(Live2DRuntime &runtime, const nx::string &error) {
   nx::loge("live2d: {}", error);
   runtime.loaded.clear();
+  runtime.error = error;
   const u32 exponent = nx::min(runtime.load_failures, 5u);
   runtime.retry_in =
       nx::min(LOAD_RETRY_BASE_SECONDS * nx::cast<f32>(u32{1} << exponent),
@@ -237,6 +238,7 @@ void Live2DSystem::fail_load(Live2DRuntime &runtime, const nx::string &error) {
 void Live2DSystem::finish_load(const Live2DModel &model,
                                Live2DRuntime &runtime) {
   runtime.loaded = model.model;
+  runtime.error.clear();
   runtime.retry_in = 0.f;
   runtime.load_failures = 0;
   runtime.animator.bind(&runtime.asset);
@@ -350,6 +352,7 @@ usize Live2DSystem::reload_changed(scene::registry_t &registry) {
               "live2d: '{}' changed but its last valid generation remains: "
               "{}",
               model.model, error);
+          runtime.error = std::move(error);
           return;
         }
 

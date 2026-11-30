@@ -61,6 +61,10 @@ public:
 
   [[nodiscard]] bool motion_finished() const noexcept;
   [[nodiscard]] f32 elapsed() const noexcept { return m_elapsed; }
+  /// Seconds since the motion playing started, as update() counts them.
+  [[nodiscard]] f32 motion_time() const noexcept {
+    return m_elapsed - m_motion_start;
+  }
   [[nodiscard]] nx::string_view motion_group() const noexcept {
     return m_motion_group.view();
   }
@@ -83,6 +87,7 @@ private:
   i32 m_motion_index = 0;
   bool m_motion_loop = false;
   f32 m_elapsed = 0.f;
+  f32 m_motion_start = 0.f;
   f32 m_mouth = 0.f;
   f32 m_look_x = 0.f;
   f32 m_look_y = 0.f;

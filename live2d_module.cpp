@@ -11,6 +11,7 @@
 #include "scene/scene_json.h"
 #if NX_WITH_EDITOR
 #include "editor/pick.h"
+#include "live2d/live2d_asset_preview.h"
 #endif
 
 #include "core/foundation/diagnostics/log.h"
@@ -130,6 +131,7 @@ public:
                    scene.registry(), lo, hi,
                    [&](const nxe::scene::Entity e, i32) { out.push_back(e); });
              })});
+    ctx.add_asset_preview(asset_preview_kind());
 #endif
     return true;
   }

@@ -7,6 +7,7 @@
 #include "app/module_system/module.h"
 #include "core/foundation/threading/thread.h"
 #include "core/foundation/vfs/vfs.h"
+#include "live2d/live2d_asset_preview.h"
 #include "live2d/live2d_component.h"
 
 #include <chrono>
@@ -51,6 +52,40 @@ struct Harness {
   Harness(const Harness &) = delete;
   Harness &operator=(const Harness &) = delete;
 };
+
+#if NX_WITH_EDITOR
+/// @p state's list named @p name; null for none.
+[[nodiscard]] const AssetPreviewList *list_named(const AssetPreviewState &state,
+                                                 const nx::string_view name) {
+  for (const AssetPreviewList &list : state.lists)
+    if (list.name == name)
+      return &list;
+  return nullptr;
+}
+
+[[nodiscard]] bool lists(const AssetPreviewList &list,
+                         const nx::string_view value) {
+  for (const nx::string &each : list.values)
+    if (each == value)
+      return true;
+  return false;
+}
+
+/// What @p window's preview shows once its asset is no longer loading.
+[[nodiscard]] std::optional<AssetPreviews::Description>
+settled(Harness &h, const rt::WindowId window) {
+  std::optional<AssetPreviews::Description> seen;
+  for (u32 frame = 0; frame < 3000; ++frame) {
+    h.engine->on_tick(h.platform, 1.0 / 60.0);
+    seen = h.engine->asset_previews().describe(window);
+    if (!seen.has_value() ||
+        seen->state.status != AssetPreviewState::Status::Loading)
+      return seen;
+    nx::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  return seen;
+}
+#endif
 
 /// @p window's next frame, once no pipeline has been compiling for a while:
 /// they compile asynchronously, and a frame drawn before is missing draws.
@@ -370,3 +405,90 @@ TEST_CASE("live2d: a window layer bound to a scene draws its models") {
   h.engine->close_window(window);
   nx::vfs::unmount(bundled);
 }
+
+#if NX_WITH_EDITOR
+TEST_CASE("live2d: an asset preview lists Hiyori's motions and expressions "
+          "and plays the ones chosen") {
+  constexpr nx::string_view MODEL = "/live2d/Hiyori.model3.json";
+  constexpr nx::string_view EXPRESSIVE =
+      "/live2d/Hiyori.expression.model3.json";
+  if (!nx::fs::exists(
+          nx::fs::path_view(nx::string(nx::string_view(NX_LIVE2D_BUNDLED_DIR)) +
+                            nx::string(EXPRESSIVE))))
+    SKIP("bundled Hiyori model absent from the build tree");
+  Harness h;
+  if (!h.ready)
+    SKIP("no usable RHI device");
+  const nx::vfs::MountId bundled =
+      nx::vfs::mount("/",
+                     nx::vfs::make_host_device(nx::fs::path_view(
+                         nx::string_view(NX_LIVE2D_BUNDLED_DIR))),
+                     100);
+  REQUIRE(bundled.valid());
+  AssetPreviews &previews = h.engine->asset_previews();
+  const rt::WindowId window =
+      previews.open({.path = nx::string(MODEL), .size = {64.f, 64.f}});
+  REQUIRE(window.valid());
+
+  std::optional<AssetPreviews::Description> seen = settled(h, window);
+  REQUIRE(seen.has_value());
+  REQUIRE(seen->state.status == AssetPreviewState::Status::Shown);
+  const AssetPreviewList *motions = list_named(seen->state, PREVIEW_MOTION);
+  const AssetPreviewList *expressions =
+      list_named(seen->state, PREVIEW_EXPRESSION);
+  REQUIRE(motions != nullptr);
+  REQUIRE(expressions != nullptr);
+  REQUIRE(motions->values.size() >= 2u);
+  CHECK(motions->values[0] == "Idle 1");
+  CHECK(motions->values[1] == "Idle 2");
+  // Nothing chosen plays the first motion.
+  CHECK(motions->value == "Idle 1");
+  // Hiyori has no expressions: none alone.
+  REQUIRE(expressions->values.size() == 1u);
+  CHECK(expressions->values[0].empty());
+  const float2 extent = seen->state.hi - seen->state.lo;
+  CHECK(extent.x > 0.f);
+  CHECK(extent.y > 0.f);
+  CHECK(previews.view_height(window) >= extent.y);
+
+  AssetPreviewChoice second;
+  second.set(PREVIEW_MOTION, "Idle 2");
+  second.speed = 0.5f;
+  REQUIRE(previews.set(window, MODEL, second));
+  seen = previews.describe(window);
+  REQUIRE(seen.has_value());
+  motions = list_named(seen->state, PREVIEW_MOTION);
+  REQUIRE(motions != nullptr);
+  CHECK(motions->value == "Idle 2");
+  CHECK(seen->speed == 0.5f);
+  REQUIRE(seen->state.duration.has_value());
+  CHECK(*seen->state.duration > 0.f);
+
+  // Another model, an expression chosen while it loads.
+  AssetPreviewChoice shut;
+  shut.set(PREVIEW_EXPRESSION, "EyesShut");
+  REQUIRE(previews.set(window, EXPRESSIVE, shut));
+  seen = settled(h, window);
+  REQUIRE(seen.has_value());
+  REQUIRE(seen->state.status == AssetPreviewState::Status::Shown);
+  expressions = list_named(seen->state, PREVIEW_EXPRESSION);
+  REQUIRE(expressions != nullptr);
+  REQUIRE(expressions->values.size() == 2u);
+  CHECK(lists(*expressions, "EyesShut"));
+  CHECK(expressions->value == "EyesShut");
+
+  // None takes it away.
+  AssetPreviewChoice none;
+  none.set(PREVIEW_EXPRESSION, "");
+  REQUIRE(previews.set(window, EXPRESSIVE, none));
+  seen = previews.describe(window);
+  REQUIRE(seen.has_value());
+  expressions = list_named(seen->state, PREVIEW_EXPRESSION);
+  REQUIRE(expressions != nullptr);
+  CHECK(expressions->value.empty());
+
+  REQUIRE(previews.close(window));
+  h.engine->on_tick(h.platform, 1.0 / 60.0);
+  nx::vfs::unmount(bundled);
+}
+#endif

@@ -33,6 +33,8 @@ struct Live2DRuntime {
   MaskLayout masks;
   nx::string requested;
   nx::string loaded;
+  /// Why the newest load or reload failed; empty once one succeeds.
+  nx::string error;
   f32 retry_in = 0.f;
   u32 load_failures = 0;
   u64 source_stamp = 0;
@@ -46,8 +48,8 @@ struct Live2DRuntime {
   Live2DRuntime(Live2DRuntime &&other) noexcept
       : asset(std::move(other.asset)), masks(std::move(other.masks)),
         requested(std::move(other.requested)), loaded(std::move(other.loaded)),
-        retry_in(other.retry_in), load_failures(other.load_failures),
-        source_stamp(other.source_stamp) {
+        error(std::move(other.error)), retry_in(other.retry_in),
+        load_failures(other.load_failures), source_stamp(other.source_stamp) {
     animator = std::move(other.animator);
     animator.bind(&asset);
     other.animator.bind(nullptr);
@@ -59,6 +61,7 @@ struct Live2DRuntime {
       masks = std::move(other.masks);
       requested = std::move(other.requested);
       loaded = std::move(other.loaded);
+      error = std::move(other.error);
       retry_in = other.retry_in;
       load_failures = other.load_failures;
       source_stamp = other.source_stamp;
