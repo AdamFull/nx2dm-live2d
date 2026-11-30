@@ -1,7 +1,6 @@
 
 #include "app/engine.h"
 #include "app/module_system/script_runtime.h"
-#include "script/luau/luau_backend.h"
 #include "script/luau/luau_runtime.h"
 
 #include "live2d/live2d_component.h"
@@ -46,10 +45,7 @@ bool on_create(nxe::Engine &engine) {
   engine.scene().set_active_camera(camera);
 
   add_model(engine);
-  if (nxe::start_scripts(engine,
-                         {.backend = nxe::script::luau_backend(),
-                          .expose_game = {},
-                          .load_module = &nxe::script::load_luau_module}))
+  if (nxe::start_scripts(engine))
     (void)engine.scripts().define(engine.schedule(), "model", "game.model");
 
   nx::logi("{{project}}: up");
@@ -58,5 +54,6 @@ bool on_create(nxe::Engine &engine) {
 
 } // namespace
 
-NX_IMPLEMENT_GAME(.configure = configure, .on_create = on_create,
+NX_IMPLEMENT_GAME(.configure = configure,
+                  .scripts = nxe::script::luau_setup(), .on_create = on_create,
                   .on_suspend = {}, .on_low_memory = {}, .on_destroy = {})
