@@ -6,8 +6,10 @@
 
 #include "live2d/live2d_component.h"
 
+#include <Model/CubismModel.hpp>
 #include <Motion/ACubismMotion.hpp>
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 
@@ -18,7 +20,9 @@ namespace {
 using nxe::AssetPreviewChoice;
 using nxe::AssetPreviewControl;
 using nxe::AssetPreviewList;
+using nxe::AssetPreviewSetting;
 using nxe::AssetPreviewState;
+namespace csm = Live2D::Cubism::Framework;
 
 [[nodiscard]] nx::string motion_label(const nx::string_view group,
                                       const i32 index) {
@@ -41,6 +45,72 @@ struct MotionRef {
   if (error != std::errc{} || end != number.data() + number.size() || shown < 1)
     return std::nullopt;
   return MotionRef{label.substr(0, space), shown - 1};
+}
+
+[[nodiscard]] nx::string_view parameter_id(csm::CubismModel &model,
+                                           const i32 index) {
+  return model.GetParameterId(nx::cast<csm::csmUint32>(index))
+      ->GetString()
+      .GetRawString();
+}
+
+[[nodiscard]] nx::string_view part_id(csm::CubismModel &model,
+                                      const i32 index) {
+  return model.GetPartId(nx::cast<csm::csmUint32>(index))
+      ->GetString()
+      .GetRawString();
+}
+
+[[nodiscard]] bool names_parameter(csm::CubismModel &model,
+                                   const nx::string_view id) {
+  for (i32 i = 0; i < model.GetParameterCount(); ++i)
+    if (parameter_id(model, i) == id)
+      return true;
+  return false;
+}
+
+/// Adds the model's parameters and parts as settings. A part named as a
+/// parameter is left out: a setting's name says which it sets.
+void describe_settings(csm::CubismModel &model, AssetPreviewState &out) {
+  for (i32 i = 0; i < model.GetParameterCount(); ++i) {
+    const auto at = nx::cast<csm::csmUint32>(i);
+    out.settings.push_back({.name = nx::string(parameter_id(model, i)),
+                            .lo = model.GetParameterMinimumValue(at),
+                            .hi = model.GetParameterMaximumValue(at),
+                            .value = model.GetParameterValue(i),
+                            .group = nx::string(PREVIEW_PARAMETERS)});
+  }
+  for (i32 i = 0; i < model.GetPartCount(); ++i) {
+    const nx::string_view id = part_id(model, i);
+    if (names_parameter(model, id))
+      continue;
+    out.settings.push_back({.name = nx::string(id),
+                            .value = model.GetPartOpacity(i),
+                            .group = nx::string(PREVIEW_PARTS)});
+  }
+}
+
+/// Holds what @p choice sets; whether that changed what is held.
+bool hold_settings(csm::CubismModel &model, Animator &animator,
+                   const AssetPreviewChoice &choice) {
+  nx::vector<Animator::Held> parameters;
+  nx::vector<Animator::Held> parts;
+  if (choice.settings.has_value())
+    for (const AssetPreviewChoice::Setting &setting : *choice.settings)
+      (names_parameter(model, setting.name) ? parameters : parts)
+          .push_back({setting.name, setting.value});
+  const auto same = [](const nx::vector<Animator::Held> &a,
+                       const nx::vector<Animator::Held> &b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [](const Animator::Held &x, const Animator::Held &y) {
+                        return x.id == y.id && x.value == y.value;
+                      });
+  };
+  const nx::vector<Animator::Held> held_parameters = animator.held_parameters();
+  const nx::vector<Animator::Held> held_parts = animator.held_parts();
+  animator.hold(parameters, parts);
+  return !same(held_parameters, animator.held_parameters()) ||
+         !same(held_parts, animator.held_parts());
 }
 
 [[nodiscard]] Live2DRuntime *shown(nxe::scene::Scene &scene,
@@ -81,6 +151,8 @@ void describe(nxe::scene::Scene &scene, const nxe::scene::Entity e,
   if (animator.expression_weight() > 0.f)
     expressions.value = nx::string(animator.expression());
   out.lists.push_back(std::move(expressions));
+  if (csm::CubismModel *const shape = asset.model())
+    describe_settings(*shape, out);
 
   const CanvasInfo canvas = asset.canvas();
   out.lo =
@@ -133,7 +205,13 @@ void apply(nxe::scene::Scene &scene, const nxe::scene::Entity e,
     group = runtime->asset.motions()[0].group;
     index = runtime->asset.motions()[0].index;
   }
-  if (!group.empty())
+  csm::CubismModel *const shape = runtime->asset.model();
+  // A choice that changes only what is held keeps the motion's place.
+  const bool held = shape != nullptr && hold_settings(*shape, animator, choice);
+  const bool same = group == animator.motion_group() &&
+                    index == animator.motion_index() &&
+                    choice.loop == animator.motion_loop();
+  if (!group.empty() && !(held && same))
     (void)animator.play(group.view(), index, choice.loop, 0.f);
 }
 

@@ -11,6 +11,7 @@
 #include "live2d/live2d_component.h"
 
 #include <chrono>
+#include <cstdlib>
 #include <optional>
 
 namespace gfx = nx::gfx;
@@ -128,6 +129,38 @@ settled(Harness &h, const rt::WindowId window) {
   return false;
 }
 
+#if NX_WITH_EDITOR
+/// The pixels of @p a and @p b that differ by more than a little.
+[[nodiscard]] usize differ(const FrameCapture &a, const FrameCapture &b) {
+  usize changed = 0;
+  for (usize i = 0; i + 3 < a.pixels.size() && i + 3 < b.pixels.size(); i += 4)
+    for (usize c = 0; c < 3; ++c)
+      if (std::abs(nx::cast<int>(a.pixels[i + c]) -
+                   nx::cast<int>(b.pixels[i + c])) > 40) {
+        ++changed;
+        break;
+      }
+  return changed;
+}
+
+/// @p window's frame once a few have been drawn since the last change.
+[[nodiscard]] FrameCapture settled_capture(Harness &h,
+                                           const rt::WindowId window) {
+  std::optional<FrameCapture> image;
+  for (u32 frame = 0; frame < 4; ++frame)
+    image = capture(h, window);
+  return image.value_or(FrameCapture{});
+}
+
+/// @p state's setting named @p name; null for none.
+[[nodiscard]] const AssetPreviewSetting *
+setting_named(const AssetPreviewState &state, const nx::string_view name) {
+  for (const AssetPreviewSetting &setting : state.settings)
+    if (setting.name == name)
+      return &setting;
+  return nullptr;
+}
+#endif
 }
 
 TEST_CASE("live2d: a scene made after the module knows its components and "
@@ -486,6 +519,87 @@ TEST_CASE("live2d: an asset preview lists Hiyori's motions and expressions "
   expressions = list_named(seen->state, PREVIEW_EXPRESSION);
   REQUIRE(expressions != nullptr);
   CHECK(expressions->value.empty());
+
+  REQUIRE(previews.close(window));
+  h.engine->on_tick(h.platform, 1.0 / 60.0);
+  nx::vfs::unmount(bundled);
+}
+
+TEST_CASE("live2d: an asset preview holds the parameters and parts set over "
+          "its motion and lets them go") {
+  constexpr nx::string_view MODEL = "/live2d/Hiyori.model3.json";
+  if (!nx::fs::exists(
+          nx::fs::path_view(nx::string(nx::string_view(NX_LIVE2D_BUNDLED_DIR)) +
+                            nx::string(MODEL))))
+    SKIP("bundled Hiyori model absent from the build tree");
+  Harness h;
+  if (!h.ready)
+    SKIP("no usable RHI device");
+  const nx::vfs::MountId bundled =
+      nx::vfs::mount("/",
+                     nx::vfs::make_host_device(nx::fs::path_view(
+                         nx::string_view(NX_LIVE2D_BUNDLED_DIR))),
+                     100);
+  REQUIRE(bundled.valid());
+  AssetPreviews &previews = h.engine->asset_previews();
+  const rt::WindowId window =
+      previews.open({.path = nx::string(MODEL), .size = {160.f, 160.f}});
+  REQUIRE(window.valid());
+  std::optional<AssetPreviews::Description> seen = settled(h, window);
+  REQUIRE(seen.has_value());
+  REQUIRE(seen->state.status == AssetPreviewState::Status::Shown);
+  const AssetPreviewSetting *const angle =
+      setting_named(seen->state, "ParamAngleX");
+  REQUIRE(angle != nullptr);
+  CHECK(angle->group == PREVIEW_PARAMETERS);
+  CHECK(angle->lo == nxtest::Approx(-30.f));
+  CHECK(angle->hi == nxtest::Approx(30.f));
+  const AssetPreviewSetting *const body =
+      setting_named(seen->state, "PartBody");
+  REQUIRE(body != nullptr);
+  CHECK(body->group == PREVIEW_PARTS);
+  CHECK(body->lo == 0.f);
+  CHECK(body->hi == 1.f);
+  CHECK(body->value == nxtest::Approx(1.f));
+
+  // At speed 0 the motion stands still, so only what is held moves it.
+  AssetPreviewChoice still;
+  still.speed = 0.f;
+  REQUIRE(previews.set(window, MODEL, still));
+  const FrameCapture rest = settled_capture(h, window);
+  CHECK(drawn(rest) > 100u);
+  CHECK(differ(rest, settled_capture(h, window)) == 0u);
+
+  AssetPreviewChoice turned = still;
+  turned.set_setting("ParamAngleX", 30.f);
+  turned.set_setting("ParamNoSuch", 1.f);
+  REQUIRE(previews.set(window, MODEL, turned));
+  CHECK(differ(rest, settled_capture(h, window)) > 30u);
+  seen = previews.describe(window);
+  REQUIRE(seen.has_value());
+  CHECK(setting_named(seen->state, "ParamAngleX")->value ==
+        nxtest::Approx(30.f));
+  CHECK(setting_named(seen->state, "ParamNoSuch") == nullptr);
+
+  // The part alone: the angle left out is let go.
+  AssetPreviewChoice hidden = still;
+  hidden.set_setting("PartBody", 0.f);
+  REQUIRE(previews.set(window, MODEL, hidden));
+  CHECK(differ(rest, settled_capture(h, window)) > 30u);
+  seen = previews.describe(window);
+  REQUIRE(seen.has_value());
+  CHECK(setting_named(seen->state, "PartBody")->value == 0.f);
+  CHECK(setting_named(seen->state, "ParamAngleX")->value !=
+        nxtest::Approx(30.f));
+
+  // None held returns it to its motion.
+  AssetPreviewChoice reset = still;
+  reset.settings.emplace();
+  REQUIRE(previews.set(window, MODEL, reset));
+  CHECK(differ(rest, settled_capture(h, window)) == 0u);
+  seen = previews.describe(window);
+  REQUIRE(seen.has_value());
+  CHECK(setting_named(seen->state, "PartBody")->value == nxtest::Approx(1.f));
 
   REQUIRE(previews.close(window));
   h.engine->on_tick(h.platform, 1.0 / 60.0);

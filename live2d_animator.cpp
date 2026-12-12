@@ -12,6 +12,7 @@
 #include <Motion/CubismMotionManager.hpp>
 #include <Physics/CubismPhysics.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace nxm::live2d {
@@ -38,6 +39,25 @@ public:
 
 constexpr i32 MOTION_PRIORITY = 2;
 
+[[nodiscard]] i32 parameter_index(csm::CubismModel &model,
+                                  const nx::string_view id) {
+  for (i32 i = 0; i < model.GetParameterCount(); ++i)
+    if (nx::string_view(model.GetParameterId(nx::cast<csm::csmUint32>(i))
+                            ->GetString()
+                            .GetRawString()) == id)
+      return i;
+  return -1;
+}
+
+[[nodiscard]] i32 part_index(csm::CubismModel &model,
+                             const nx::string_view id) {
+  for (i32 i = 0; i < model.GetPartCount(); ++i)
+    if (nx::string_view(model.GetPartId(nx::cast<csm::csmUint32>(i))
+                            ->GetString()
+                            .GetRawString()) == id)
+      return i;
+  return -1;
+}
 }
 
 bool Animator::play(const nx::string_view group, const i32 index,
@@ -189,9 +209,13 @@ void Animator::update(const f32 dt) {
   for (const nx::string &id : m_asset->lip_sync())
     model->SetParameterValue(
         csm::CubismFramework::GetIdManager()->GetId(id.c_str()), m_mouth, 0.8f);
+  for (const Holding &held : m_held_parameters)
+    model->SetParameterValue(held.index, held.held.value);
 
   if (owner->_pose != nullptr)
     owner->_pose->UpdateParameters(model, dt);
+  for (const Holding &held : m_held_parts)
+    model->SetPartOpacity(held.index, held.held.value);
 
   model->Update();
 }
@@ -213,6 +237,68 @@ f32 Animator::parameter(const nx::string_view id) const {
   const nx::string owned(id);
   return const_cast<Exposed *>(owner)->_model->GetParameterValue(
       csm::CubismFramework::GetIdManager()->GetId(owned.c_str()));
+}
+
+void Animator::hold(const std::span<const Held> parameters,
+                    const std::span<const Held> parts) {
+  Exposed *const owner = reach(m_asset);
+  if (owner == nullptr) {
+    m_held_parameters.clear();
+    m_held_parts.clear();
+    return;
+  }
+  csm::CubismModel *const model = owner->_model;
+  const auto held_part = [&](const nx::string_view id) -> const Holding * {
+    for (const Holding &was : m_held_parts)
+      if (was.held.id == id)
+        return &was;
+    return nullptr;
+  };
+  for (const Holding &was : m_held_parts)
+    if (std::none_of(parts.begin(), parts.end(),
+                     [&](const Held &part) { return part.id == was.held.id; }))
+      model->SetPartOpacity(was.index, was.before);
+
+  nx::vector<Holding> now_parts;
+  for (const Held &part : parts) {
+    const i32 index = part_index(*model, part.id);
+    if (index < 0)
+      continue;
+    const Holding *const was = held_part(part.id);
+    now_parts.push_back({.held = {part.id, nx::clamp(part.value, 0.f, 1.f)},
+                         .index = index,
+                         .before = was != nullptr
+                                       ? was->before
+                                       : model->GetPartOpacity(index)});
+  }
+  m_held_parts = std::move(now_parts);
+
+  m_held_parameters.clear();
+  for (const Held &parameter : parameters) {
+    const i32 index = parameter_index(*model, parameter.id);
+    if (index < 0)
+      continue;
+    const auto at = nx::cast<csm::csmUint32>(index);
+    m_held_parameters.push_back(
+        {.held = {parameter.id, nx::clamp(parameter.value,
+                                          model->GetParameterMinimumValue(at),
+                                          model->GetParameterMaximumValue(at))},
+         .index = index});
+  }
+}
+
+nx::vector<Animator::Held> Animator::held_parameters() const {
+  nx::vector<Held> out;
+  for (const Holding &held : m_held_parameters)
+    out.push_back(held.held);
+  return out;
+}
+
+nx::vector<Animator::Held> Animator::held_parts() const {
+  nx::vector<Held> out;
+  for (const Holding &held : m_held_parts)
+    out.push_back(held.held);
+  return out;
 }
 
 void Animator::refresh() {

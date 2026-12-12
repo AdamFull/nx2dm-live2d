@@ -367,6 +367,10 @@ usize Live2DSystem::reload_changed(scene::registry_t &registry) {
         const f32 mouth = runtime.animator.mouth();
         const f32 look_x = runtime.animator.look_x();
         const f32 look_y = runtime.animator.look_y();
+        const nx::vector<Animator::Held> held_parameters =
+            runtime.animator.held_parameters();
+        const nx::vector<Animator::Held> held_parts =
+            runtime.animator.held_parts();
 
         Live2DRuntime fresh;
         fresh.asset = std::move(fresh_asset);
@@ -383,6 +387,7 @@ usize Live2DSystem::reload_changed(scene::registry_t &registry) {
         if (!expression.empty())
           (void)fresh.animator.set_expression(expression.view());
         fresh.animator.set_expression_weight(expression_weight, 0.f);
+        fresh.animator.hold(held_parameters, held_parts);
         fresh.animator.update(elapsed);
         (void)fresh.masks.build(fresh.asset,
                                 mask_resolution(model.mask_resolution), 1);

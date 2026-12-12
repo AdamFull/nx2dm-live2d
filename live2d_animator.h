@@ -2,6 +2,8 @@
 
 #include "live2d/live2d_assets.h"
 
+#include <span>
+
 namespace nxm::live2d {
 
 /// How long a change of expression weight takes to go all the way.
@@ -13,6 +15,13 @@ inline constexpr f32 LOOK_SECONDS = 0.15f;
 
 class Animator {
 public:
+  /// A parameter's value or a part's opacity held over what drives it, by
+  /// the parameter's or part's Cubism id.
+  struct Held {
+    nx::string id;
+    f32 value = 0.f;
+  };
+
   Animator() = default;
   explicit Animator(ModelAsset &asset) noexcept : m_asset(&asset) {}
 
@@ -37,6 +46,14 @@ public:
 
   bool set_parameter(nx::string_view id, f32 value);
   [[nodiscard]] f32 parameter(nx::string_view id) const;
+
+  /// Holds @p parameters, within their bounds, and @p parts' opacities over
+  /// what motions, expressions, the look, physics and the pose set, until
+  /// held again; an id the model lacks is left out. A part let go returns to
+  /// the opacity it had when first held.
+  void hold(std::span<const Held> parameters, std::span<const Held> parts);
+  [[nodiscard]] nx::vector<Held> held_parameters() const;
+  [[nodiscard]] nx::vector<Held> held_parts() const;
 
   void refresh();
 
@@ -75,7 +92,16 @@ public:
   }
 
 private:
+  struct Holding {
+    Held held;
+    i32 index = 0;
+    /// A part's opacity before it was held.
+    f32 before = 1.f;
+  };
+
   ModelAsset *m_asset = nullptr;
+  nx::vector<Holding> m_held_parameters;
+  nx::vector<Holding> m_held_parts;
   nx::string m_expression;
   f32 m_expression_weight = 1.f;
   f32 m_expression_target = 1.f;
