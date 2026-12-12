@@ -33,6 +33,12 @@ struct Live2DPreviewLook {
   bool on = true;
 };
 
+/// The audio event a model an editor previews speaks over and over while
+/// the preview's choice names one, which its lip sync follows.
+struct Live2DPreviewVoice {
+  nx::string event;
+};
+
 struct Live2DRuntime {
   ModelAsset asset;
   Animator animator;

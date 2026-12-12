@@ -170,6 +170,46 @@ void describe_behaviours(const Live2DModel &model, const Live2DRuntime &runtime,
       {.name = nx::string(PREVIEW_MOUTH), .value = model.mouth});
 }
 
+void describe_voice(const PreviewSpeech &speech, nxe::scene::Scene &scene,
+                    const nxe::scene::Entity e, AssetPreviewState &out) {
+  const Live2DRuntime *const runtime = shown(scene, e);
+  if (runtime == nullptr || runtime->asset.lip_sync().empty() || !speech.events)
+    return;
+  AssetPreviewList voices{.name = nx::string(PREVIEW_VOICE)};
+  voices.values.push_back(nx::string());
+  speech.events(voices.values);
+  if (voices.values.size() == 1)
+    return;
+  if (const Live2DPreviewVoice *const voice =
+          scene.registry().try_get<Live2DPreviewVoice>(e))
+    voices.value = voice->event;
+  out.lists.push_back(std::move(voices));
+}
+
+/// Speaks the voice the choice names in place of the one before; whether
+/// it changed.
+bool speak(const PreviewSpeech &speech, nxe::scene::Scene &scene,
+           const nxe::scene::Entity e, Live2DModel &model,
+           const AssetPreviewChoice &choice) {
+  const std::optional<nx::string_view> said = choice.value(PREVIEW_VOICE);
+  if (!said.has_value())
+    return false;
+  Live2DPreviewVoice *voice = scene.registry().try_get<Live2DPreviewVoice>(e);
+  if (voice == nullptr)
+    voice = scene.registry().try_emplace_or_replace<Live2DPreviewVoice>(e);
+  if (voice == nullptr || voice->event == *said)
+    return false;
+  if (model.voice != 0 && speech.stop)
+    speech.stop(model.voice);
+  model.voice = 0;
+  voice->event = nx::string(*said);
+  if (!said->empty() && speech.play)
+    model.voice = speech.play(*said);
+  if (model.voice == 0)
+    voice->event.clear();
+  return true;
+}
+
 void describe(nxe::scene::Scene &scene, const nxe::scene::Entity e,
               AssetPreviewState &out) {
   const Live2DModel *const model = scene.registry().try_get<Live2DModel>(e);
@@ -224,8 +264,8 @@ void describe(nxe::scene::Scene &scene, const nxe::scene::Entity e,
   }
 }
 
-void apply(nxe::scene::Scene &scene, const nxe::scene::Entity e,
-           const AssetPreviewChoice &choice) {
+void apply(const PreviewSpeech &speech, nxe::scene::Scene &scene,
+           const nxe::scene::Entity e, const AssetPreviewChoice &choice) {
   Live2DRuntime *const runtime = shown(scene, e);
   Live2DModel *const model = scene.registry().try_get<Live2DModel>(e);
   if (runtime == nullptr || model == nullptr)
@@ -247,10 +287,11 @@ void apply(nxe::scene::Scene &scene, const nxe::scene::Entity e,
     kept->on = look;
   if (!look)
     runtime->animator.set_look(0.f, 0.f, false);
+  const bool spoke = speak(speech, scene, e, *model, choice);
   const bool driven = look != before_look || model->blink != before_blink ||
                       model->breathe != before_breathe ||
                       runtime->animator.physics() != before_physics ||
-                      model->mouth != before_mouth;
+                      model->mouth != before_mouth || spoke;
   if (const std::optional<nx::string_view> expression =
           choice.value(PREVIEW_EXPRESSION)) {
     if (expression->empty())
@@ -349,7 +390,24 @@ void draw_flat(nxe::scene::Scene &scene, const nxe::scene::Entity e,
 
 } // namespace
 
-nxe::AssetPreviewKind asset_preview_kind() {
+usize speak_previews(nxe::scene::registry_t &registry,
+                     const PreviewSpeech &speech) {
+  usize spoken = 0;
+  registry.view<Live2DPreviewVoice, Live2DModel>().each(
+      [&](const nxe::scene::Entity, Live2DPreviewVoice &voice,
+          Live2DModel &model) {
+        if (voice.event.empty() || model.voice != 0)
+          return;
+        model.voice = speech.play ? speech.play(voice.event.view()) : 0u;
+        if (model.voice == 0)
+          voice.event.clear();
+        else
+          ++spoken;
+      });
+  return spoken;
+}
+
+nxe::AssetPreviewKind asset_preview_kind(const PreviewSpeech &speech) {
   nxe::AssetPreviewKind kind;
   kind.suffixes.push_back(nx::string(".model3.json"));
   kind.spawn = nxe::AssetPreviewKind::Spawn(
@@ -359,8 +417,25 @@ nxe::AssetPreviewKind asset_preview_kind() {
             e, Live2DModel{.model = nx::string(path)});
         return e;
       });
-  kind.describe = nxe::AssetPreviewKind::Describe(describe);
-  kind.apply = nxe::AssetPreviewKind::Apply(apply);
+  kind.describe = nxe::AssetPreviewKind::Describe(
+      [&speech](nxe::scene::Scene &scene, const nxe::scene::Entity e,
+                AssetPreviewState &out) {
+        describe(scene, e, out);
+        describe_voice(speech, scene, e, out);
+      });
+  kind.apply = nxe::AssetPreviewKind::Apply(
+      [&speech](nxe::scene::Scene &scene, const nxe::scene::Entity e,
+                const AssetPreviewChoice &choice) {
+        apply(speech, scene, e, choice);
+      });
+  kind.despawn = nxe::AssetPreviewKind::Despawn(
+      [&speech](nxe::scene::Scene &scene, const nxe::scene::Entity e) {
+        Live2DModel *const model = scene.registry().try_get<Live2DModel>(e);
+        if (model != nullptr && model->voice != 0 && speech.stop)
+          speech.stop(model->voice);
+        if (model != nullptr)
+          model->voice = 0;
+      });
   kind.draw_flat = nxe::AssetPreviewKind::DrawFlat(draw_flat);
   kind.point = nxe::AssetPreviewKind::Point(point);
   return kind;

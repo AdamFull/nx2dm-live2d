@@ -139,14 +139,13 @@ void expose_live2d_services(nxe::script::Host &host, nxe::ModuleContext &ctx) {
   });
 }
 
-usize drive_lip_sync(nxe::ModuleContext &ctx, Live2DSystem &system) {
+usize drive_lip_sync(nxe::ModuleContext &ctx, Live2DSystem &system,
+                     scene::registry_t &registry) {
   return system.drive_lip_sync(
-      ctx.scene().registry(),
-      Live2DSystem::VoiceLevel([&ctx](const u32 raw) {
+      registry, Live2DSystem::VoiceLevel([&ctx](const u32 raw) {
         const auto voice = nxe::audio::VoiceHandle::from_raw(raw);
         return ctx.mixer().is_playing(voice) ? ctx.mixer().amplitude(voice)
                                              : -1.f;
       }));
 }
-
 }

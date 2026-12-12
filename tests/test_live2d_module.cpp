@@ -729,4 +729,123 @@ TEST_CASE("live2d: an asset preview looks toward the pointer, names the hit "
   h.engine->on_tick(h.platform, 1.0 / 60.0);
   nx::vfs::unmount(bundled);
 }
+
+TEST_CASE("live2d: an asset preview speaks a chosen audio event over and "
+          "over, and stops it when another is chosen or the preview goes") {
+  constexpr nx::string_view MODEL = "/live2d/Hiyori.model3.json";
+  if (!nx::fs::exists(
+          nx::fs::path_view(nx::string(nx::string_view(NX_LIVE2D_BUNDLED_DIR)) +
+                            nx::string(MODEL))))
+    SKIP("bundled Hiyori model absent from the build tree");
+  Harness h;
+  if (!h.ready)
+    SKIP("no usable RHI device");
+  const nx::vfs::MountId bundled =
+      nx::vfs::mount("/",
+                     nx::vfs::make_host_device(nx::fs::path_view(
+                         nx::string_view(NX_LIVE2D_BUNDLED_DIR))),
+                     100);
+  REQUIRE(bundled.valid());
+
+  nx::vector<nx::string> events{nx::string("greet"), nx::string("laugh")};
+  nx::vector<nx::string> played;
+  nx::vector<u32> stopped;
+  u32 next = 7;
+  const PreviewSpeech speech{
+      .events = PreviewSpeech::Events([&](nx::vector<nx::string> &out) {
+        for (const nx::string &event : events)
+          out.push_back(event);
+      }),
+      .play = PreviewSpeech::Play([&](const nx::string_view event) {
+        played.push_back(nx::string(event));
+        return event == "mute" ? 0u : next++;
+      }),
+      .stop = PreviewSpeech::Stop(
+          [&](const u32 voice) { stopped.push_back(voice); })};
+  const AssetPreviewKind kind = asset_preview_kind(speech);
+
+  const scene::SceneId id = h.engine->create_preview_scene();
+  scene::Scene &held = *h.engine->scene(id);
+  const scene::Entity e = kind.spawn(held, MODEL);
+  AssetPreviewState state;
+  for (u32 frame = 0;
+       frame < 3000 && state.status != AssetPreviewState::Status::Shown;
+       ++frame) {
+    h.engine->on_tick(h.platform, 1.0 / 60.0);
+    state = {};
+    kind.describe(held, e, state);
+    nx::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  REQUIRE(state.status == AssetPreviewState::Status::Shown);
+  const AssetPreviewList *voices = list_named(state, PREVIEW_VOICE);
+  REQUIRE(voices != nullptr);
+  CHECK(voices->values.size() == 3u);
+  CHECK(lists(*voices, ""));
+  CHECK(lists(*voices, "laugh"));
+  CHECK(voices->value.empty());
+  Live2DModel &model = held.registry().get<Live2DModel>(e);
+
+  AssetPreviewChoice greet;
+  greet.set(PREVIEW_VOICE, "greet");
+  kind.apply(held, e, greet);
+  CHECK(played == nx::vector<nx::string>{nx::string("greet")});
+  CHECK(model.voice == 7u);
+  kind.apply(held, e, greet);
+  CHECK(played.size() == 1u);
+  state = {};
+  kind.describe(held, e, state);
+  voices = list_named(state, PREVIEW_VOICE);
+  REQUIRE(voices != nullptr);
+  CHECK(voices->value == "greet");
+
+  // Once it ends it speaks again; a preview not speaking is left alone.
+  CHECK(speak_previews(held.registry(), speech) == 0u);
+  model.voice = 0;
+  CHECK(speak_previews(held.registry(), speech) == 1u);
+  CHECK(played.back() == "greet");
+  CHECK(model.voice == 8u);
+
+  AssetPreviewChoice laugh;
+  laugh.set(PREVIEW_VOICE, "laugh");
+  kind.apply(held, e, laugh);
+  CHECK(stopped == nx::vector<u32>{8u});
+  CHECK(played.back() == "laugh");
+  CHECK(model.voice == 9u);
+
+  // One that cannot be spoken is let go, and nothing speaks after.
+  AssetPreviewChoice mute;
+  mute.set(PREVIEW_VOICE, "mute");
+  kind.apply(held, e, mute);
+  CHECK(stopped.back() == 9u);
+  CHECK(model.voice == 0u);
+  state = {};
+  kind.describe(held, e, state);
+  CHECK(list_named(state, PREVIEW_VOICE)->value.empty());
+  CHECK(speak_previews(held.registry(), speech) == 0u);
+  CHECK(played.size() == 4u);
+
+  kind.apply(held, e, greet);
+  CHECK(model.voice == 10u);
+  AssetPreviewChoice quiet;
+  quiet.set(PREVIEW_VOICE, "");
+  kind.apply(held, e, quiet);
+  CHECK(stopped.back() == 10u);
+  CHECK(model.voice == 0u);
+  CHECK(played.size() == 5u);
+
+  kind.apply(held, e, greet);
+  REQUIRE(model.voice == 11u);
+  kind.despawn(held, e);
+  CHECK(stopped.back() == 11u);
+  CHECK(model.voice == 0u);
+
+  // A game with no events offers none.
+  events.clear();
+  state = {};
+  kind.describe(held, e, state);
+  CHECK(list_named(state, PREVIEW_VOICE) == nullptr);
+  REQUIRE(h.engine->destroy_scene(id));
+  h.engine->on_tick(h.platform, 1.0 / 60.0);
+  nx::vfs::unmount(bundled);
+}
 #endif

@@ -7,6 +7,8 @@
 #include "app/engine.h"
 #include "app/module_system/module.h"
 #include "app/rendering/gpu_pipelines.h"
+#include "audio/mixer.h"
+#include "audio/registry.h"
 #include "rendering/render2d/frame_packet.h"
 #include "scene/scene_json.h"
 #if NX_WITH_EDITOR
@@ -131,7 +133,21 @@ public:
                    scene.registry(), lo, hi,
                    [&](const nxe::scene::Entity e, i32) { out.push_back(e); });
              })});
-    ctx.add_asset_preview(asset_preview_kind());
+    m_speech = PreviewSpeech{
+        .events = PreviewSpeech::Events([&ctx](nx::vector<nx::string> &out) {
+          const nxe::audio::SoundRegistry &sounds = ctx.audio();
+          for (usize i = 0; i < sounds.event_count(); ++i)
+            out.push_back(nx::string(sounds.event_name(i).view()));
+        }),
+        .play = PreviewSpeech::Play([&ctx](const nx::string_view event) {
+          const nxe::audio::VoiceHandle voice =
+              ctx.audio().play(nx::id_string(event));
+          return voice.valid() ? voice.raw() : 0u;
+        }),
+        .stop = PreviewSpeech::Stop([&ctx](const u32 voice) {
+          ctx.mixer().stop(nxe::audio::VoiceHandle::from_raw(voice));
+        })};
+    ctx.add_asset_preview(asset_preview_kind(m_speech));
 #endif
     return true;
   }
@@ -179,18 +195,22 @@ public:
           release_unused_textures(ctx, loaded != 0);
         }));
     ctx.schedule().add(nxe::sys::Stage::Update, LOAD_SYSTEM);
-    // Other scenes load and pose alone; the lip sync is the game's.
+    // Other scenes load and pose alone; only a preview there speaks.
     ctx.add_scene_update(nxe::SceneUpdateFn(
         [this, &ctx](nxe::scene::Scene &scene, const f32 dt) {
           refresh_textures(ctx, scene.registry());
           (void)m_system.load_pending(scene.registry(), dt);
+          (void)drive_lip_sync(ctx, m_system, scene.registry());
+#if NX_WITH_EDITOR
+          (void)speak_previews(scene.registry(), m_speech);
+#endif
           (void)m_system.update(scene.registry(), scene.assets(), dt);
         }));
 
     ctx.schedule().define(
         UPDATE_SYSTEM,
         nxe::sys::SystemFn([this, &ctx](const nxe::sys::Context &c) {
-          (void)drive_lip_sync(ctx, m_system);
+          (void)drive_lip_sync(ctx, m_system, ctx.scene().registry());
           (void)m_system.update(ctx.scene().registry(), ctx.scene().assets(),
                                 c.dt);
         }));
@@ -448,6 +468,9 @@ private:
   NodeRenderers m_target_renderers;
   u32 m_atlas_limit = DEFAULT_ATLAS_LIMIT;
   Live2DSystem m_system;
+#if NX_WITH_EDITOR
+  PreviewSpeech m_speech;
+#endif
   /// Lets go of texture pages no model uses any more, once a model has come
   /// or gone: a companion switched out must not keep its pages resident.
   void release_unused_textures(nxe::ModuleContext &ctx, const bool loaded) {

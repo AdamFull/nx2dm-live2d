@@ -59,6 +59,8 @@ void Live2DSystem::register_components(scene::registry_t &registry) {
   registry.register_component<Live2DModel>({.name = "Live2DModel"});
   registry.register_component<Live2DRuntime>({.name = "Live2DRuntime"});
   registry.register_component<Live2DPreviewLook>({.name = "Live2DPreviewLook"});
+  registry.register_component<Live2DPreviewVoice>(
+      {.name = "Live2DPreviewVoice"});
 }
 
 u32 Live2DSystem::mask_resolution(const u32 requested) const noexcept {
