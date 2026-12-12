@@ -700,6 +700,31 @@ TEST_CASE("live2d: an asset preview looks toward the pointer, names the hit "
   REQUIRE(previews.set(window, MODEL, boxed));
   CHECK(differ(open, settled_capture(h, window)) > 30u);
 
+  // Over a colour the model still draws, the colour round it; at a scale
+  // smaller than the one that fits it, it draws smaller.
+  AssetPreviewChoice behind = ahead;
+  behind.background = float3(0.f, 0.f, 1.f);
+  REQUIRE(previews.set(window, MODEL, behind));
+  const auto off_blue = [](const FrameCapture &image) {
+    usize count = 0;
+    for (usize i = 0; i + 3 < image.pixels.size(); i += 4)
+      count += image.pixels[i] > 40u || image.pixels[i + 1] > 40u ||
+                       image.pixels[i + 2] < 200u
+                   ? 1u
+                   : 0u;
+    return count;
+  };
+  const FrameCapture blue = settled_capture(h, window);
+  CHECK(blue.pixels[2] > 200u);
+  CHECK(blue.pixels[0] < 40u);
+  const usize fitted = off_blue(blue);
+  CHECK(fitted > 100u);
+  behind.pixels_per_unit = 160.f / (previews.view_height(window) * 2.f);
+  REQUIRE(previews.set(window, MODEL, behind));
+  const usize halved = off_blue(settled_capture(h, window));
+  CHECK(halved > 50u);
+  CHECK(halved * 2u < fitted);
+
   REQUIRE(previews.close(window));
   h.engine->on_tick(h.platform, 1.0 / 60.0);
   nx::vfs::unmount(bundled);
