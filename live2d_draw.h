@@ -32,9 +32,18 @@ struct DrawableMesh {
 [[nodiscard]] bool drawable_visible(const ModelAsset &asset,
                                     i32 drawable) noexcept;
 
+/// The rectangle a drawable spans in model space, in the pose the model was
+/// last updated to; none for a drawable without positions.
+struct ModelRect {
+  float2 low;
+  float2 high;
+};
+[[nodiscard]] std::optional<ModelRect> drawable_rect(const ModelAsset &asset,
+                                                     i32 drawable) noexcept;
+
 /// The hit areas covering @p local, a point in model space, in the order the
-/// model lists them: each by the rectangle its drawable spans in the pose the
-/// model was last updated to, as Cubism's own hit test does.
+/// model lists them: each by its drawable's rectangle, as Cubism's own hit
+/// test does.
 [[nodiscard]] nx::small_vector<nx::string_view, 4>
 hit_areas_at(const ModelAsset &asset, float2 local);
 

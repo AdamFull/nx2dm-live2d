@@ -605,4 +605,103 @@ TEST_CASE("live2d: an asset preview holds the parameters and parts set over "
   h.engine->on_tick(h.platform, 1.0 / 60.0);
   nx::vfs::unmount(bundled);
 }
+
+namespace {
+
+/// Puts the pointer over @p window at @p at, a pixel, or takes it away.
+void point_at(Harness &h, const rt::WindowId window,
+              const std::optional<float2> at) {
+  if (!at.has_value()) {
+    h.platform.input().handle_event(
+        rt::Event(rt::EventType::MouseLeave, window));
+    return;
+  }
+  h.platform.input().handle_event(rt::Event(rt::EventType::MouseEnter, window));
+  rt::Event move(rt::EventType::MouseMove, window);
+  move.mouse_move.x = at->x;
+  move.mouse_move.y = at->y;
+  h.platform.input().handle_event(move);
+}
+
+} // namespace
+
+TEST_CASE("live2d: an asset preview looks toward the pointer, names the hit "
+          "area under it and switches what moves the model by itself") {
+  constexpr nx::string_view MODEL = "/live2d/Hiyori.model3.json";
+  if (!nx::fs::exists(
+          nx::fs::path_view(nx::string(nx::string_view(NX_LIVE2D_BUNDLED_DIR)) +
+                            nx::string(MODEL))))
+    SKIP("bundled Hiyori model absent from the build tree");
+  Harness h;
+  if (!h.ready)
+    SKIP("no usable RHI device");
+  const nx::vfs::MountId bundled =
+      nx::vfs::mount("/",
+                     nx::vfs::make_host_device(nx::fs::path_view(
+                         nx::string_view(NX_LIVE2D_BUNDLED_DIR))),
+                     100);
+  REQUIRE(bundled.valid());
+  AssetPreviews &previews = h.engine->asset_previews();
+  const rt::WindowId window =
+      previews.open({.path = nx::string(MODEL), .size = {160.f, 160.f}});
+  REQUIRE(window.valid());
+  std::optional<AssetPreviews::Description> seen = settled(h, window);
+  REQUIRE(seen.has_value());
+  REQUIRE(seen->state.status == AssetPreviewState::Status::Shown);
+  for (const nx::string_view name :
+       {PREVIEW_LOOK, PREVIEW_BLINK, PREVIEW_BREATHE, PREVIEW_PHYSICS}) {
+    const AssetPreviewSetting *const toggle = setting_named(seen->state, name);
+    REQUIRE(toggle != nullptr);
+    CHECK(toggle->toggle);
+    CHECK(toggle->group.empty());
+  }
+  CHECK(setting_named(seen->state, PREVIEW_MOUTH)->value == 0.f);
+  CHECK(seen->offers == AssetPreviewOverlays{nx::string(PREVIEW_HIT_AREAS)});
+
+  AssetPreviewChoice still;
+  still.speed = 0.f;
+  REQUIRE(previews.set(window, MODEL, still));
+  const FrameCapture rest = settled_capture(h, window);
+  CHECK(drawn(rest) > 100u);
+
+  // Somewhere down its middle is its body; its corner is nothing.
+  bool named = false;
+  for (f32 y = 16.f; y < 160.f && !named; y += 8.f) {
+    point_at(h, window, float2(80.f, y));
+    h.engine->on_tick(h.platform, 1.0 / 60.0);
+    named = previews.describe(window)->under == "Body";
+  }
+  CHECK(named);
+  point_at(h, window, float2(2.f, 2.f));
+  h.engine->on_tick(h.platform, 1.0 / 60.0);
+  CHECK(previews.describe(window)->under.empty());
+
+  // It looks toward the pointer, and ahead once it leaves.
+  point_at(h, window, float2(158.f, 2.f));
+  CHECK(differ(rest, settled_capture(h, window)) > 30u);
+  point_at(h, window, std::nullopt);
+  CHECK(differ(rest, settled_capture(h, window)) == 0u);
+
+  AssetPreviewChoice ahead = still;
+  ahead.set_setting(PREVIEW_LOOK, 0.f);
+  ahead.set_setting(PREVIEW_MOUTH, 1.f);
+  REQUIRE(previews.set(window, MODEL, ahead));
+  const FrameCapture open = settled_capture(h, window);
+  point_at(h, window, float2(158.f, 2.f));
+  CHECK(differ(open, settled_capture(h, window)) == 0u);
+  seen = previews.describe(window);
+  REQUIRE(seen.has_value());
+  CHECK(setting_named(seen->state, PREVIEW_LOOK)->value == 0.f);
+  CHECK(setting_named(seen->state, PREVIEW_MOUTH)->value == 1.f);
+
+  // The hit areas' rectangles draw over it.
+  AssetPreviewChoice boxed = ahead;
+  boxed.overlays.push_back(nx::string(PREVIEW_HIT_AREAS));
+  REQUIRE(previews.set(window, MODEL, boxed));
+  CHECK(differ(open, settled_capture(h, window)) > 30u);
+
+  REQUIRE(previews.close(window));
+  h.engine->on_tick(h.platform, 1.0 / 60.0);
+  nx::vfs::unmount(bundled);
+}
 #endif

@@ -91,21 +91,26 @@ DrawableMesh drawable_mesh(const ModelAsset &asset,
   };
 }
 
+std::optional<ModelRect> drawable_rect(const ModelAsset &asset,
+                                       const i32 drawable) noexcept {
+  const DrawableMesh mesh = drawable_mesh(asset, drawable);
+  if (mesh.positions.empty())
+    return std::nullopt;
+  ModelRect out{mesh.positions[0], mesh.positions[0]};
+  for (const float2 point : mesh.positions) {
+    out.low = nx::math::min(out.low, point);
+    out.high = nx::math::max(out.high, point);
+  }
+  return out;
+}
+
 nx::small_vector<nx::string_view, 4> hit_areas_at(const ModelAsset &asset,
                                                   const float2 local) {
   nx::small_vector<nx::string_view, 4> out;
   for (const HitArea &area : asset.hit_areas()) {
-    const DrawableMesh mesh = drawable_mesh(asset, area.index);
-    if (mesh.positions.empty())
-      continue;
-    float2 low = mesh.positions[0];
-    float2 high = low;
-    for (const float2 point : mesh.positions) {
-      low = nx::math::min(low, point);
-      high = nx::math::max(high, point);
-    }
-    if (local.x >= low.x && local.x <= high.x && local.y >= low.y &&
-        local.y <= high.y)
+    const std::optional<ModelRect> rect = drawable_rect(asset, area.index);
+    if (rect.has_value() && local.x >= rect->low.x && local.x <= rect->high.x &&
+        local.y >= rect->low.y && local.y <= rect->high.y)
       out.push_back(area.name.view());
   }
   return out;

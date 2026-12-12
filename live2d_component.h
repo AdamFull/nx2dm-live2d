@@ -27,6 +27,12 @@ struct Live2DModel {
   u32 material = 0;
 };
 
+/// Whether a model an editor previews looks toward the pointer over it,
+/// which the preview's choice sets.
+struct Live2DPreviewLook {
+  bool on = true;
+};
+
 struct Live2DRuntime {
   ModelAsset asset;
   Animator animator;

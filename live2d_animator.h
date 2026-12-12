@@ -62,6 +62,10 @@ public:
 
   void set_breathing(bool on) noexcept { m_breathing = on; }
   [[nodiscard]] bool breathing() const noexcept { return m_breathing; }
+  /// Whether the model's physics swing what they drive, for a model that
+  /// has them.
+  void set_physics(bool on) noexcept { m_physics = on; }
+  [[nodiscard]] bool physics() const noexcept { return m_physics; }
 
   void set_mouth(f32 amount) noexcept { m_mouth = nx::clamp(amount, 0.f, 1.f); }
   /// Where the model looks, from -1 to 1 across and up, 0 straight ahead;
@@ -123,6 +127,7 @@ private:
   f32 m_lean_y = 0.f;
   bool m_blinking = false;
   bool m_breathing = false;
+  bool m_physics = true;
 };
 
 /// Axis-aligned bounds of every visible drawable, in model units.

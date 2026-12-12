@@ -14,10 +14,22 @@ inline constexpr nx::string_view PREVIEW_EXPRESSION = "expression";
 /// set is held over what moves it until a choice leaves it out.
 inline constexpr nx::string_view PREVIEW_PARAMETERS = "parameters";
 inline constexpr nx::string_view PREVIEW_PARTS = "parts";
+/// A Live2D preview's switches and number apart from those groups: whether
+/// the model looks toward the pointer over the preview, blinks, breathes and
+/// swings by its physics (offered only for a model that has them), and how
+/// open its mouth is, from 0 to 1.
+inline constexpr nx::string_view PREVIEW_LOOK = "look";
+inline constexpr nx::string_view PREVIEW_BLINK = "blink";
+inline constexpr nx::string_view PREVIEW_BREATHE = "breathe";
+inline constexpr nx::string_view PREVIEW_PHYSICS = "physics";
+inline constexpr nx::string_view PREVIEW_MOUTH = "mouth";
+/// The overlay of the rectangle each hit area spans, as a tap tests it.
+inline constexpr nx::string_view PREVIEW_HIT_AREAS = "hit areas";
 
 /// Previews `.model3.json` models (docs/systems/editor.md, "Asset
-/// previews"): their motions and expressions to choose, and their
-/// parameters and parts to hold.
+/// previews"): their motions and expressions to choose, their parameters
+/// and parts to hold, what drives them by itself to switch, and the hit
+/// areas under the pointer named.
 [[nodiscard]] nxe::AssetPreviewKind asset_preview_kind();
 
 } // namespace nxm::live2d

@@ -203,7 +203,7 @@ void Animator::update(const f32 dt) {
   if (m_breathing && owner->_breath != nullptr)
     owner->_breath->UpdateParameters(model, dt);
 
-  if (owner->_physics != nullptr)
+  if (m_physics && owner->_physics != nullptr)
     owner->_physics->Evaluate(model, dt);
 
   for (const nx::string &id : m_asset->lip_sync())

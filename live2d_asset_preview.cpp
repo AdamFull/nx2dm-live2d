@@ -5,11 +5,15 @@
 #include "core/foundation/strings/format.h"
 
 #include "live2d/live2d_component.h"
+#include "live2d/live2d_draw.h"
+#include "rendering/render2d/debug_lines.h"
+#include "scene/components.h"
 
 #include <Model/CubismModel.hpp>
 #include <Motion/ACubismMotion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cmath>
 
@@ -23,6 +27,21 @@ using nxe::AssetPreviewList;
 using nxe::AssetPreviewSetting;
 using nxe::AssetPreviewState;
 namespace csm = Live2D::Cubism::Framework;
+
+constexpr u32 HIT_AREA_RGBA = 0xff60d0ffu;
+/// What the preview drives apart from the model's parameters and parts.
+constexpr std::array BEHAVIOURS{PREVIEW_LOOK, PREVIEW_BLINK, PREVIEW_BREATHE,
+                                PREVIEW_PHYSICS, PREVIEW_MOUTH};
+
+[[nodiscard]] bool behaviour(const nx::string_view name) noexcept {
+  return std::find(BEHAVIOURS.begin(), BEHAVIOURS.end(), name) !=
+         BEHAVIOURS.end();
+}
+
+[[nodiscard]] bool switched(const AssetPreviewChoice &choice,
+                            const nx::string_view name) noexcept {
+  return choice.setting(name).value_or(1.f) >= 0.5f;
+}
 
 [[nodiscard]] nx::string motion_label(const nx::string_view group,
                                       const i32 index) {
@@ -97,8 +116,9 @@ bool hold_settings(csm::CubismModel &model, Animator &animator,
   nx::vector<Animator::Held> parts;
   if (choice.settings.has_value())
     for (const AssetPreviewChoice::Setting &setting : *choice.settings)
-      (names_parameter(model, setting.name) ? parameters : parts)
-          .push_back({setting.name, setting.value});
+      if (!behaviour(setting.name))
+        (names_parameter(model, setting.name) ? parameters : parts)
+            .push_back({setting.name, setting.value});
   const auto same = [](const nx::vector<Animator::Held> &a,
                        const nx::vector<Animator::Held> &b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(),
@@ -117,6 +137,37 @@ bool hold_settings(csm::CubismModel &model, Animator &animator,
                                    const nxe::scene::Entity e) {
   Live2DRuntime *const runtime = scene.registry().try_get<Live2DRuntime>(e);
   return runtime != nullptr && runtime->ready() ? runtime : nullptr;
+}
+
+/// The model's canvas in its scene, its node at the origin.
+void canvas_extent(const Live2DModel &model, const ModelAsset &asset,
+                   float2 &lo, float2 &hi) {
+  const CanvasInfo canvas = asset.canvas();
+  lo = float2(-canvas.origin_x_units(), -canvas.origin_y_units()) * model.scale;
+  hi = float2(canvas.width_units() - canvas.origin_x_units(),
+              canvas.height_units() - canvas.origin_y_units()) *
+       model.scale;
+}
+
+[[nodiscard]] bool looks(nxe::scene::Scene &scene, const nxe::scene::Entity e) {
+  const Live2DPreviewLook *const look =
+      scene.registry().try_get<Live2DPreviewLook>(e);
+  return look == nullptr || look->on;
+}
+
+void describe_behaviours(const Live2DModel &model, const Live2DRuntime &runtime,
+                         const bool look, AssetPreviewState &out) {
+  const auto toggle = [&out](const nx::string_view name, const bool on) {
+    out.settings.push_back(
+        {.name = nx::string(name), .value = on ? 1.f : 0.f, .toggle = true});
+  };
+  toggle(PREVIEW_LOOK, look);
+  toggle(PREVIEW_BLINK, model.blink);
+  toggle(PREVIEW_BREATHE, model.breathe);
+  if (runtime.asset.has_physics())
+    toggle(PREVIEW_PHYSICS, runtime.animator.physics());
+  out.settings.push_back(
+      {.name = nx::string(PREVIEW_MOUTH), .value = model.mouth});
 }
 
 void describe(nxe::scene::Scene &scene, const nxe::scene::Entity e,
@@ -151,15 +202,12 @@ void describe(nxe::scene::Scene &scene, const nxe::scene::Entity e,
   if (animator.expression_weight() > 0.f)
     expressions.value = nx::string(animator.expression());
   out.lists.push_back(std::move(expressions));
+  describe_behaviours(*model, *runtime, looks(scene, e), out);
   if (csm::CubismModel *const shape = asset.model())
     describe_settings(*shape, out);
-
-  const CanvasInfo canvas = asset.canvas();
-  out.lo =
-      float2(-canvas.origin_x_units(), -canvas.origin_y_units()) * model->scale;
-  out.hi = float2(canvas.width_units() - canvas.origin_x_units(),
-                  canvas.height_units() - canvas.origin_y_units()) *
-           model->scale;
+  if (!asset.hit_areas().empty())
+    out.overlays.push_back(nx::string(PREVIEW_HIT_AREAS));
+  canvas_extent(*model, asset, out.lo, out.hi);
 
   if (!animator.motion_group().empty()) {
     out.time = animator.motion_time();
@@ -183,6 +231,26 @@ void apply(nxe::scene::Scene &scene, const nxe::scene::Entity e,
   if (runtime == nullptr || model == nullptr)
     return;
   model->time_scale = choice.speed;
+  const bool before_blink = model->blink;
+  const bool before_breathe = model->breathe;
+  const bool before_physics = runtime->animator.physics();
+  const f32 before_mouth = model->mouth;
+  model->blink = switched(choice, PREVIEW_BLINK);
+  model->breathe = switched(choice, PREVIEW_BREATHE);
+  runtime->animator.set_physics(switched(choice, PREVIEW_PHYSICS));
+  model->mouth =
+      nx::clamp(choice.setting(PREVIEW_MOUTH).value_or(0.f), 0.f, 1.f);
+  const bool look = switched(choice, PREVIEW_LOOK);
+  const bool before_look = looks(scene, e);
+  if (Live2DPreviewLook *const kept =
+          scene.registry().try_emplace_or_replace<Live2DPreviewLook>(e))
+    kept->on = look;
+  if (!look)
+    runtime->animator.set_look(0.f, 0.f, false);
+  const bool driven = look != before_look || model->blink != before_blink ||
+                      model->breathe != before_breathe ||
+                      runtime->animator.physics() != before_physics ||
+                      model->mouth != before_mouth;
   if (const std::optional<nx::string_view> expression =
           choice.value(PREVIEW_EXPRESSION)) {
     if (expression->empty())
@@ -206,13 +274,77 @@ void apply(nxe::scene::Scene &scene, const nxe::scene::Entity e,
     index = runtime->asset.motions()[0].index;
   }
   csm::CubismModel *const shape = runtime->asset.model();
-  // A choice that changes only what is held keeps the motion's place.
+  // A choice that changes only settings keeps the motion's place.
   const bool held = shape != nullptr && hold_settings(*shape, animator, choice);
   const bool same = group == animator.motion_group() &&
                     index == animator.motion_index() &&
                     choice.loop == animator.motion_loop();
-  if (!group.empty() && !(held && same))
+  if (!group.empty() && !((held || driven) && same))
     (void)animator.play(group.view(), index, choice.loop, 0.f);
+}
+
+nx::string point(nxe::scene::Scene &scene, const nxe::scene::Entity e,
+                 const AssetPreviewChoice &choice,
+                 const std::optional<float2> at) {
+  Live2DRuntime *const runtime = shown(scene, e);
+  const Live2DModel *const model = scene.registry().try_get<Live2DModel>(e);
+  const nxe::scene::WorldTransform2D *const node =
+      scene.registry().try_get<nxe::scene::WorldTransform2D>(e);
+  if (runtime == nullptr || model == nullptr || node == nullptr)
+    return {};
+  const bool look = switched(choice, PREVIEW_LOOK);
+  if (!at.has_value()) {
+    if (look)
+      runtime->animator.set_look(0.f, 0.f, false);
+    return {};
+  }
+  if (look) {
+    float2 lo;
+    float2 hi;
+    canvas_extent(*model, runtime->asset, lo, hi);
+    const float2 half = (hi - lo) * 0.5f;
+    if (half.x > 0.f && half.y > 0.f) {
+      const float2 toward = (*at - (lo + hi) * 0.5f) / half;
+      runtime->animator.set_look(nx::clamp(toward.x, -1.f, 1.f),
+                                 nx::clamp(toward.y, -1.f, 1.f), false);
+    }
+  }
+  const std::optional<float2> local = model_point(*model, *node, *at);
+  if (!local.has_value())
+    return {};
+  nx::string out;
+  for (const nx::string_view name : hit_areas_at(runtime->asset, *local)) {
+    if (!out.empty())
+      out += ", ";
+    out += name;
+  }
+  return out;
+}
+
+void draw_flat(nxe::scene::Scene &scene, const nxe::scene::Entity e,
+               const AssetPreviewChoice &choice, f32,
+               nxe::r2d::DebugLines &lines) {
+  Live2DRuntime *const runtime = shown(scene, e);
+  const Live2DModel *const model = scene.registry().try_get<Live2DModel>(e);
+  const nxe::scene::WorldTransform2D *const node =
+      scene.registry().try_get<nxe::scene::WorldTransform2D>(e);
+  if (runtime == nullptr || model == nullptr || node == nullptr ||
+      !choice.draws(PREVIEW_HIT_AREAS))
+    return;
+  const float3x3 placed = model_placement(*model, *node);
+  const auto world = [&placed](const float2 local) {
+    return nx::math::mul(placed, float3(local, 1.f)).xy();
+  };
+  for (const HitArea &area : runtime->asset.hit_areas()) {
+    const std::optional<ModelRect> rect =
+        drawable_rect(runtime->asset, area.index);
+    if (!rect.has_value())
+      continue;
+    const std::array corners{
+        world(rect->low), world(float2(rect->high.x, rect->low.y)),
+        world(rect->high), world(float2(rect->low.x, rect->high.y))};
+    lines.polyline(corners, HIT_AREA_RGBA, true);
+  }
 }
 
 } // namespace
@@ -229,6 +361,8 @@ nxe::AssetPreviewKind asset_preview_kind() {
       });
   kind.describe = nxe::AssetPreviewKind::Describe(describe);
   kind.apply = nxe::AssetPreviewKind::Apply(apply);
+  kind.draw_flat = nxe::AssetPreviewKind::DrawFlat(draw_flat);
+  kind.point = nxe::AssetPreviewKind::Point(point);
   return kind;
 }
 

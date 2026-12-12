@@ -58,6 +58,7 @@ struct MotionRef {
 void Live2DSystem::register_components(scene::registry_t &registry) {
   registry.register_component<Live2DModel>({.name = "Live2DModel"});
   registry.register_component<Live2DRuntime>({.name = "Live2DRuntime"});
+  registry.register_component<Live2DPreviewLook>({.name = "Live2DPreviewLook"});
 }
 
 u32 Live2DSystem::mask_resolution(const u32 requested) const noexcept {
@@ -364,6 +365,7 @@ usize Live2DSystem::reload_changed(scene::registry_t &registry) {
         const f32 elapsed = runtime.animator.elapsed();
         const bool blinking = runtime.animator.blinking();
         const bool breathing = runtime.animator.breathing();
+        const bool physics = runtime.animator.physics();
         const f32 mouth = runtime.animator.mouth();
         const f32 look_x = runtime.animator.look_x();
         const f32 look_y = runtime.animator.look_y();
@@ -379,6 +381,7 @@ usize Live2DSystem::reload_changed(scene::registry_t &registry) {
         fresh.animator.bind(&fresh.asset);
         fresh.animator.set_blinking(blinking);
         fresh.animator.set_breathing(breathing);
+        fresh.animator.set_physics(physics);
         fresh.animator.set_mouth(mouth);
         fresh.animator.set_look(look_x, look_y, false);
         if (!motion.empty())
