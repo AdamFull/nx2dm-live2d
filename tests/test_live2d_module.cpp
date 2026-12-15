@@ -1,5 +1,6 @@
 
 #include "framework/nxtest.h"
+#include "rendering/owned_device.h"
 
 #include "engine/stub_platform.h"
 
@@ -167,7 +168,7 @@ TEST_CASE("live2d: a scene made after the module knows its components and "
           "reads them from a scene file") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const scene::SceneId id = h.engine->create_scene();
   REQUIRE(id.valid());
   scene::Scene &made = *h.engine->scene(id);
@@ -187,7 +188,7 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
     SKIP("bundled Hiyori model absent from the build tree");
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const nx::vfs::MountId bundled =
       nx::vfs::mount("/",
                      nx::vfs::make_host_device(nx::fs::path_view(
@@ -245,7 +246,7 @@ TEST_CASE("live2d: the module is in the build's registry") {
 TEST_CASE("live2d: attaching wires the systems, the pass and the slot") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
 
   CHECK(h.engine->scene().registry().is_component_registered<Live2DModel>());
   CHECK(h.engine->scene().registry().is_component_registered<Live2DRuntime>());
@@ -301,7 +302,7 @@ TEST_CASE("live2d: attaching wires the systems, the pass and the slot") {
 TEST_CASE("live2d: its emit runs beside the other declared Present systems") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
 
   // A stand-in for another module's draw system: it declared what it
   // touches, and that is none of Live2D's components.
@@ -343,7 +344,7 @@ TEST_CASE("live2d: its emit runs beside the other declared Present systems") {
 TEST_CASE("live2d: the component reaches the scene format table") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
 
   bool described = false;
   for (const scene::ComponentIO &io : h.engine->scene().formats().entries())
@@ -354,7 +355,7 @@ TEST_CASE("live2d: the component reaches the scene format table") {
 TEST_CASE("live2d: a frame with no model costs the module nothing") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
 
   h.platform.advance(1.0 / 60.0);
   h.engine->on_tick(h.platform, 1.0 / 60.0);
@@ -364,7 +365,7 @@ TEST_CASE("live2d: a frame with no model costs the module nothing") {
 TEST_CASE("live2d: its world and targets passes draw for every node") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
 
   const nx::string_view twice[] = {"live2d.draw", "live2d.targets",
                                    "live2d.draw", "live2d.targets"};
@@ -375,7 +376,7 @@ TEST_CASE("live2d: its world and targets passes draw for every node") {
 TEST_CASE("live2d: its passes draw only where there is a camera") {
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
 
   const ComposedNode nodes[] = {{.name = "world"},
                                 {.name = "post", .kind = FrameNodeKind::Group}};
@@ -400,7 +401,7 @@ TEST_CASE("live2d: a window layer bound to a scene draws its models") {
     SKIP("bundled Hiyori model absent from the build tree");
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const nx::vfs::MountId bundled =
       nx::vfs::mount("/",
                      nx::vfs::make_host_device(nx::fs::path_view(
@@ -451,7 +452,7 @@ TEST_CASE("live2d: an asset preview lists Hiyori's motions and expressions "
     SKIP("bundled Hiyori model absent from the build tree");
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const nx::vfs::MountId bundled =
       nx::vfs::mount("/",
                      nx::vfs::make_host_device(nx::fs::path_view(
@@ -534,7 +535,7 @@ TEST_CASE("live2d: an asset preview holds the parameters and parts set over "
     SKIP("bundled Hiyori model absent from the build tree");
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const nx::vfs::MountId bundled =
       nx::vfs::mount("/",
                      nx::vfs::make_host_device(nx::fs::path_view(
@@ -634,7 +635,7 @@ TEST_CASE("live2d: an asset preview looks toward the pointer, names the hit "
     SKIP("bundled Hiyori model absent from the build tree");
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const nx::vfs::MountId bundled =
       nx::vfs::mount("/",
                      nx::vfs::make_host_device(nx::fs::path_view(
@@ -739,7 +740,7 @@ TEST_CASE("live2d: an asset preview speaks a chosen audio event over and "
     SKIP("bundled Hiyori model absent from the build tree");
   Harness h;
   if (!h.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   const nx::vfs::MountId bundled =
       nx::vfs::mount("/",
                      nx::vfs::make_host_device(nx::fs::path_view(

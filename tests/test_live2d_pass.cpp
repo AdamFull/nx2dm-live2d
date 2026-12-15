@@ -167,7 +167,7 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
   NX_REQUIRE_FIXTURE();
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
@@ -305,7 +305,7 @@ TEST_CASE("live2d: the renderer draws a masked model through the graph") {
 TEST_CASE("live2d: a renderer with nothing to draw records no passes") {
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
@@ -331,7 +331,7 @@ TEST_CASE("live2d: a renderer with nothing to draw records no passes") {
 TEST_CASE("live2d: the renderer records every mask atlas") {
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
@@ -377,7 +377,7 @@ TEST_CASE("live2d: the renderer records every mask atlas") {
 TEST_CASE("live2d: renderers named apart draw one frame into two targets") {
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
@@ -533,7 +533,7 @@ TEST_CASE("live2d: the draw stream groups masks by atlas after the model") {
 TEST_CASE("live2d: a model's mesh is uploaded once and let go when unused") {
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
@@ -672,7 +672,7 @@ void check_masked_halves(const std::span<const u32> atlas_sizes,
                          const u32 green_channel, const usize expected_passes) {
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
@@ -826,7 +826,7 @@ TEST_CASE(
     "live2d: each drawable samples its own uvs where its model is placed") {
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);

@@ -92,7 +92,7 @@ TEST_CASE("live2d: a mask keeps what it covers, and its inverse keeps the "
   NX_REQUIRE_FIXTURE();
   TestDevice fixture;
   if (!fixture.ready)
-    SKIP("no usable RHI device");
+    SKIP_NO_DEVICE();
   gfx::device &device = fixture.device;
 
   const gfx::shader_handle shader = load_live2d_shader(device);
