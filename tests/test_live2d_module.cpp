@@ -426,9 +426,9 @@ TEST_CASE("live2d: a window layer bound to a scene draws its models") {
     nx::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   const rt::WindowId window =
-      h.engine->open_window({.title = "preview", .width = 64, .height = 64});
+      h.engine->windows().open({.title = "preview", .width = 64, .height = 64});
   REQUIRE(window.valid());
-  REQUIRE(h.engine->set_window_frame(window, WindowFrame::Preview));
+  REQUIRE(h.engine->windows().set_frame(window, WindowFrame::Preview));
   // Hiyori is a couple of units tall about the origin.
   REQUIRE(h.engine->bind_layer_view(window, PREVIEW_LAYER, id,
                                     {.eye = {0.f, 0.f}, .ortho_height = 4.f}));
@@ -439,7 +439,7 @@ TEST_CASE("live2d: a window layer bound to a scene draws its models") {
     seen = drawn(*image);
   }
   CHECK(seen >= 40u);
-  h.engine->close_window(window);
+  h.engine->windows().close(window);
   nx::vfs::unmount(bundled);
 }
 
