@@ -99,7 +99,8 @@ settled(Harness &h, const rt::WindowId window) {
   u32 quiet = 0;
   for (u32 tick = 0; tick < 5000 && quiet < 30u; ++tick) {
     h.engine->on_tick(h.platform, 1.0 / 60.0);
-    const GpuPipelineLoadStats loads = h.engine->gpu_pipeline_load_stats();
+    const GpuPipelineLoadStats loads =
+        h.engine->graphics().pipeline_load_stats();
     quiet = loads.pending_pipelines == 0 && loads.pending_shader_sources == 0
                 ? quiet + 1u
                 : 0u;
