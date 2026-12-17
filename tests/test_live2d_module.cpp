@@ -216,7 +216,7 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
   const scene::Entity in_game = shown(game);
   const scene::Entity in_preview = shown(preview);
 
-  h.engine->set_paused(true);
+  h.engine->frame_control().set_paused(true);
   for (u32 frame = 0; frame < 3000 && !ready(preview, in_preview); ++frame) {
     h.engine->on_tick(h.platform, 1.0 / 60.0);
     nx::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -225,7 +225,7 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
   CHECK(h.engine->scenes().find(game)->registry().try_get<Live2DRuntime>(
             in_game) == nullptr);
 
-  h.engine->set_paused(false);
+  h.engine->frame_control().set_paused(false);
   for (u32 frame = 0; frame < 3000 && !ready(game, in_game); ++frame) {
     h.engine->on_tick(h.platform, 1.0 / 60.0);
     nx::this_thread::sleep_for(std::chrono::milliseconds(1));
