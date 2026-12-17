@@ -172,9 +172,9 @@ TEST_CASE("live2d: a scene made after the module knows its components and "
   Harness h;
   if (!h.ready)
     SKIP_NO_DEVICE();
-  const scene::SceneId id = h.engine->create_scene();
+  const scene::SceneId id = h.engine->scenes().create();
   REQUIRE(id.valid());
-  scene::Scene &made = *h.engine->scene(id);
+  scene::Scene &made = *h.engine->scenes().find(id);
   CHECK(made.registry().component_metadata_named("Live2DModel") != nullptr);
   bool readable = false;
   for (const scene::ComponentIO &io : made.formats().entries())
@@ -200,7 +200,7 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
   REQUIRE(bundled.valid());
 
   const auto shown = [&](const scene::SceneId id) {
-    scene::Scene &held = *h.engine->scene(id);
+    scene::Scene &held = *h.engine->scenes().find(id);
     const scene::Entity e = held.create_node("model");
     held.registry().emplace<Live2DModel>(
         e, Live2DModel{.model = nx::string(MODEL)});
@@ -208,11 +208,11 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
   };
   const auto ready = [&](const scene::SceneId id, const scene::Entity e) {
     const Live2DRuntime *const runtime =
-        h.engine->scene(id)->registry().try_get<Live2DRuntime>(e);
+        h.engine->scenes().find(id)->registry().try_get<Live2DRuntime>(e);
     return runtime != nullptr && runtime->ready();
   };
-  const scene::SceneId game = h.engine->create_scene();
-  const scene::SceneId preview = h.engine->create_preview_scene();
+  const scene::SceneId game = h.engine->scenes().create();
+  const scene::SceneId preview = h.engine->scenes().create_preview();
   const scene::Entity in_game = shown(game);
   const scene::Entity in_preview = shown(preview);
 
@@ -222,8 +222,8 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
     nx::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   CHECK(ready(preview, in_preview));
-  CHECK(h.engine->scene(game)->registry().try_get<Live2DRuntime>(in_game) ==
-        nullptr);
+  CHECK(h.engine->scenes().find(game)->registry().try_get<Live2DRuntime>(
+            in_game) == nullptr);
 
   h.engine->set_paused(false);
   for (u32 frame = 0; frame < 3000 && !ready(game, in_game); ++frame) {
@@ -232,7 +232,7 @@ TEST_CASE("live2d: a preview scene's model loads while the game is paused, "
   }
   CHECK(ready(game, in_game));
   // A scene that goes while its model loads leaves nothing behind.
-  REQUIRE(h.engine->destroy_scene(preview));
+  REQUIRE(h.engine->scenes().destroy(preview));
   h.engine->on_tick(h.platform, 1.0 / 60.0);
   nx::vfs::unmount(bundled);
 }
@@ -412,8 +412,8 @@ TEST_CASE("live2d: a window layer bound to a scene draws its models") {
                      100);
   REQUIRE(bundled.valid());
 
-  const scene::SceneId id = h.engine->create_preview_scene();
-  scene::Scene &preview = *h.engine->scene(id);
+  const scene::SceneId id = h.engine->scenes().create_preview();
+  scene::Scene &preview = *h.engine->scenes().find(id);
   const scene::Entity e = preview.create_node("model");
   preview.registry().emplace<Live2DModel>(
       e, Live2DModel{.model = nx::string(MODEL)});
@@ -768,8 +768,8 @@ TEST_CASE("live2d: an asset preview speaks a chosen audio event over and "
           [&](const u32 voice) { stopped.push_back(voice); })};
   const AssetPreviewKind kind = asset_preview_kind(speech);
 
-  const scene::SceneId id = h.engine->create_preview_scene();
-  scene::Scene &held = *h.engine->scene(id);
+  const scene::SceneId id = h.engine->scenes().create_preview();
+  scene::Scene &held = *h.engine->scenes().find(id);
   const scene::Entity e = kind.spawn(held, MODEL);
   AssetPreviewState state;
   for (u32 frame = 0;
@@ -848,7 +848,7 @@ TEST_CASE("live2d: an asset preview speaks a chosen audio event over and "
   state = {};
   kind.describe(held, e, state);
   CHECK(list_named(state, PREVIEW_VOICE) == nullptr);
-  REQUIRE(h.engine->destroy_scene(id));
+  REQUIRE(h.engine->scenes().destroy(id));
   h.engine->on_tick(h.platform, 1.0 / 60.0);
   nx::vfs::unmount(bundled);
 }
