@@ -484,8 +484,8 @@ usize Live2DSystem::update(scene::registry_t &registry,
                          registry.try_get<scene::AnimationGraphComponent>(e)});
   });
 
-  // Cubism ids are registered when a model loads, so the lookups a step makes
-  // only read the shared id table.
+  // Cubism ids are registered when a model loads, so a step's lookups share
+  // the id table's lock.
   const auto one = [&](const usize i) { step(m_updates[i], assets, dt); };
   if (m_threads != nullptr && m_threads->worker_count() > 0 &&
       m_updates.size() > 1)
