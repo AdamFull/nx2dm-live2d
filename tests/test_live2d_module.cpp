@@ -1,4 +1,5 @@
 
+#include "app/rendering/frame_capture_runtime.h"
 #include "framework/nxtest.h"
 #include "rendering/owned_device.h"
 
@@ -106,11 +107,11 @@ settled(Harness &h, const rt::WindowId window) {
                 : 0u;
     nx::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
-  const u64 token = h.engine->request_frame_capture(window);
+  const u64 token = h.engine->frame_captures().request(window);
   for (u32 frame = 0; frame < 600 && token != 0; ++frame) {
     h.engine->on_tick(h.platform, 1.0 / 60.0);
-    if (h.engine->frame_capture_status(token) == FrameCaptureStatus::Ready)
-      return h.engine->take_frame_capture(token);
+    if (h.engine->frame_captures().status(token) == FrameCaptureStatus::Ready)
+      return h.engine->frame_captures().take(token);
     nx::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
   return std::nullopt;
