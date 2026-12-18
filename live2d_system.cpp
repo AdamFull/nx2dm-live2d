@@ -122,9 +122,18 @@ void Live2DSystem::shutdown_loads() noexcept {
   m_async = false;
 }
 
+bool Live2DSystem::pending(const scene::registry_t &registry,
+                           const scene::Entity entity) const noexcept {
+  for (const PendingLoad &load : m_pending)
+    if (load.registry == &registry && load.entity == entity)
+      return true;
+  return false;
+}
+
 void Live2DSystem::start_load(const scene::registry_t &registry,
                               const scene::Entity entity,
-                              const Live2DModel &model) {
+                              const Live2DModel &model,
+                              const std::optional<u64> reload) {
   // Entities of different scenes share numbers, so the scene is in the key.
   const nx::string key =
       nx::format("{}#{}#{}", model.model,
@@ -156,7 +165,7 @@ void Live2DSystem::start_load(const scene::registry_t &registry,
             return prepared;
           }));
   if (handle.valid())
-    m_pending.push_back({&registry, entity, model.model, handle});
+    m_pending.push_back({&registry, entity, model.model, handle, reload});
 }
 
 void Live2DSystem::forget(const scene::registry_t &registry) {
@@ -186,9 +195,10 @@ usize Live2DSystem::take_loads(scene::registry_t &registry) {
         alive ? registry.try_get<Live2DRuntime>(pending.entity) : nullptr;
     // A model asked for something else meanwhile, or went away: the result is
     // dropped and the pipeline cancels what is left of it.
-    const bool wanted = model != nullptr && runtime != nullptr &&
-                        model->model == pending.path &&
-                        runtime->requested == pending.path;
+    const bool wanted =
+        model != nullptr && runtime != nullptr &&
+        model->model == pending.path && runtime->requested == pending.path &&
+        (!pending.reload.has_value() || runtime->loaded == pending.path);
     const nx::vfs::AssetPipelineStage stage = m_loads.stage(pending.handle);
     if (wanted && in_flight(stage)) {
       ++i;
@@ -206,19 +216,25 @@ usize Live2DSystem::take_loads(scene::registry_t &registry) {
                 why = std::move(prepared.error);
                 return false;
               }
-              runtime->asset = std::move(prepared.asset);
-              (void)resolve_textures(runtime->asset, m_resolve);
-              finish_load(*model, *runtime);
+              (void)resolve_textures(prepared.asset, m_resolve);
+              if (pending.reload.has_value()) {
+                adopt_reload(*model, *runtime, std::move(prepared.asset),
+                             *pending.reload);
+              } else {
+                runtime->asset = std::move(prepared.asset);
+                finish_load(*model, *runtime);
+              }
               published = true;
               return true;
             });
+      if (why.empty() && !published)
+        why = nx::format("{}: the load did not finish", pending.path);
       if (published)
         ++taken;
+      else if (pending.reload.has_value())
+        refuse_reload(*model, *runtime, std::move(why));
       else
-        fail_load(*runtime,
-                  why.empty()
-                      ? nx::format("{}: the load did not finish", pending.path)
-                      : why);
+        fail_load(*runtime, why);
     }
     (void)m_loads.release(pending.handle);
     m_pending[i] = std::move(m_pending.back());
@@ -266,9 +282,8 @@ usize Live2DSystem::load_pending(scene::registry_t &registry, const f32 dt) {
           (void)registry.remove<Live2DRuntime>(e);
           return;
         }
-        for (const PendingLoad &pending : m_pending)
-          if (pending.registry == &registry && pending.entity == e)
-            return;
+        if (pending(registry, e))
+          return;
         Live2DRuntime *const runtime = registry.try_get<Live2DRuntime>(e);
         if (runtime == nullptr || runtime->requested != model.model) {
           wanted.push_back(e);
@@ -334,11 +349,12 @@ usize Live2DSystem::textures_in_use(scene::registry_t &registry,
 }
 
 usize Live2DSystem::reload_changed(scene::registry_t &registry) {
-  usize loaded = 0;
+  usize reloaded = 0;
   registry.view<const Live2DModel, Live2DRuntime>().each(
-      [&](const scene::Entity, const Live2DModel &model,
+      [&](const scene::Entity e, const Live2DModel &model,
           Live2DRuntime &runtime) {
-        if (!runtime.ready() || runtime.loaded != model.model)
+        if (!runtime.ready() || runtime.loaded != model.model ||
+            pending(registry, e))
           return;
         const u64 changed = source_stamp(runtime.asset.dependencies());
         if (changed == runtime.source_stamp)
@@ -346,63 +362,58 @@ usize Live2DSystem::reload_changed(scene::registry_t &registry) {
         // Observe this failed generation once. A subsequent editor save has a
         // different stamp and retries; the current runtime remains untouched.
         runtime.source_stamp = changed;
-
-        ModelAsset fresh_asset;
-        nx::string error;
-        if (!load_model(model.model.view(), m_resolve, fresh_asset, error,
-                        &m_mocs)) {
-          nx::logw(
-              "live2d: '{}' changed but its last valid generation remains: "
-              "{}",
-              model.model, error);
-          runtime.error = std::move(error);
+        if (m_async) {
+          start_load(registry, e, model, changed);
+          ++reloaded;
           return;
         }
-
-        const nx::string motion(runtime.animator.motion_group());
-        const i32 motion_index = runtime.animator.motion_index();
-        const bool motion_loop = runtime.animator.motion_loop();
-        const nx::string expression(runtime.animator.expression());
-        const f32 expression_weight = runtime.animator.expression_weight();
-        const f32 elapsed = runtime.animator.elapsed();
-        const bool blinking = runtime.animator.blinking();
-        const bool breathing = runtime.animator.breathing();
-        const bool physics = runtime.animator.physics();
-        const f32 mouth = runtime.animator.mouth();
-        const f32 look_x = runtime.animator.look_x();
-        const f32 look_y = runtime.animator.look_y();
-        const nx::vector<Animator::Held> held_parameters =
-            runtime.animator.held_parameters();
-        const nx::vector<Animator::Held> held_parts =
-            runtime.animator.held_parts();
-
-        Live2DRuntime fresh;
-        fresh.asset = std::move(fresh_asset);
-        fresh.requested = model.model;
-        fresh.loaded = model.model;
-        fresh.animator.bind(&fresh.asset);
-        fresh.animator.set_blinking(blinking);
-        fresh.animator.set_breathing(breathing);
-        fresh.animator.set_physics(physics);
-        fresh.animator.set_mouth(mouth);
-        fresh.animator.set_look(look_x, look_y, false);
-        if (!motion.empty())
-          (void)fresh.animator.play(motion.view(), motion_index, motion_loop,
-                                    0.f);
-        if (!expression.empty())
-          (void)fresh.animator.set_expression(expression.view());
-        fresh.animator.set_expression_weight(expression_weight, 0.f);
-        fresh.animator.hold(held_parameters, held_parts);
-        fresh.animator.update(elapsed);
-        (void)fresh.masks.build(fresh.asset,
-                                mask_resolution(model.mask_resolution), 1);
-        fresh.masks.update(fresh.asset);
-        fresh.source_stamp = source_stamp(fresh.asset.dependencies());
-        runtime = std::move(fresh);
-        ++loaded;
-        nx::logd("live2d: reloaded '{}'", model.model);
+        ModelAsset fresh;
+        nx::string error;
+        if (!load_model(model.model.view(), m_resolve, fresh, error, &m_mocs)) {
+          refuse_reload(model, runtime, std::move(error));
+          return;
+        }
+        adopt_reload(model, runtime, std::move(fresh), changed);
+        ++reloaded;
       });
-  return loaded;
+  return reloaded;
+}
+
+void Live2DSystem::refuse_reload(const Live2DModel &model,
+                                 Live2DRuntime &runtime, nx::string &&error) {
+  nx::logw("live2d: '{}' changed but its last valid generation remains: {}",
+           model.model, error);
+  runtime.error = std::move(error);
+}
+
+void Live2DSystem::adopt_reload(const Live2DModel &model,
+                                Live2DRuntime &runtime, ModelAsset &&asset,
+                                const u64 stamp) {
+  const Animator &old = runtime.animator;
+  Live2DRuntime fresh;
+  fresh.asset = std::move(asset);
+  fresh.requested = model.model;
+  fresh.loaded = model.model;
+  fresh.animator.bind(&fresh.asset);
+  fresh.animator.set_blinking(old.blinking());
+  fresh.animator.set_breathing(old.breathing());
+  fresh.animator.set_physics(old.physics());
+  fresh.animator.set_mouth(old.mouth());
+  fresh.animator.set_look(old.look_x(), old.look_y(), false);
+  if (!old.motion_group().empty())
+    (void)fresh.animator.play(old.motion_group(), old.motion_index(),
+                              old.motion_loop(), 0.f);
+  if (!old.expression().empty())
+    (void)fresh.animator.set_expression(old.expression());
+  fresh.animator.set_expression_weight(old.expression_weight(), 0.f);
+  fresh.animator.hold(old.held_parameters(), old.held_parts());
+  fresh.animator.update(old.elapsed());
+  (void)fresh.masks.build(fresh.asset, mask_resolution(model.mask_resolution),
+                          1);
+  fresh.masks.update(fresh.asset);
+  fresh.source_stamp = stamp;
+  runtime = std::move(fresh);
+  nx::logd("live2d: reloaded '{}'", model.model);
 }
 
 usize Live2DSystem::drive_lip_sync(scene::registry_t &registry,

@@ -179,6 +179,37 @@ TEST_CASE("live2d loading: a model changed mid-load drops what was loading") {
   CHECK(loader.registry.get<Live2DRuntime>(e).loaded == MODEL);
 }
 
+TEST_CASE("live2d loading: a changed model reloads off the frame, keeping its "
+          "pose and its last generation until the new one is built") {
+  REQUIRE_BUNDLED();
+  Loader loader;
+  REQUIRE(loader.ok);
+
+  const scene::Entity e = loader.place(MODEL);
+  REQUIRE(loader.settle() == 1u);
+  Live2DRuntime *runtime = &loader.registry.get<Live2DRuntime>(e);
+  REQUIRE(runtime->ready());
+  runtime->animator.set_mouth(0.75f);
+  const u64 stamp = runtime->source_stamp;
+  runtime->source_stamp = stamp + 1;
+  runtime->error = "the generation before the reload";
+
+  CHECK(loader.system.reload_changed(loader.registry) == 1u);
+  CHECK(loader.system.loads_in_flight() == 1u);
+  CHECK(loader.system.reload_changed(loader.registry) == 0u);
+  runtime = &loader.registry.get<Live2DRuntime>(e);
+  CHECK(runtime->ready());
+  CHECK_FALSE(runtime->error.empty());
+
+  CHECK(loader.settle() == 1u);
+  runtime = &loader.registry.get<Live2DRuntime>(e);
+  REQUIRE(runtime->ready());
+  CHECK(runtime->error.empty());
+  CHECK(runtime->loaded == MODEL);
+  CHECK(runtime->source_stamp == stamp);
+  CHECK(runtime->animator.mouth() == nxtest::Approx(0.75f));
+}
+
 TEST_CASE("live2d loading: a model gone mid-load leaves nothing behind") {
   REQUIRE_BUNDLED();
   Loader loader;

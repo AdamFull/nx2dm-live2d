@@ -11,6 +11,8 @@
 #include "scene/animation/animation_graph.h"
 #include "scene/components.h"
 
+#include <optional>
+
 namespace nxe::r2d {
 class MaterialSystem;
 }
@@ -66,8 +68,10 @@ public:
   /// Drops the loads still pending for @p registry's models, before its scene
   /// goes.
   void forget(const nxe::scene::registry_t &registry);
-  /// Reloads changed model bundles/subresources without dropping the last
-  /// valid pose when a new generation is malformed.
+  /// Reloads each model whose bundle or subresources changed, keeping its pose
+  /// and, when the new generation is malformed, its last valid one. A bound
+  /// system builds it off the frame and load_pending takes it up. Returns how
+  /// many it reloaded or started.
   usize reload_changed(nxe::scene::registry_t &registry);
   /// Resolves every loaded model's texture pages again, for pages that have
   /// arrived since it loaded. Returns how many models changed.
@@ -167,13 +171,24 @@ private:
     nxe::scene::Entity entity{};
     nx::string path;
     nx::vfs::AssetLoadHandle handle;
+    /// A new generation of a loaded model, which keeps its pose: the stamp of
+    /// its sources when it was asked for, so an edit made meanwhile reloads
+    /// it again.
+    std::optional<u64> reload;
   };
 
   void start_load(const nxe::scene::registry_t &registry,
-                  nxe::scene::Entity entity, const Live2DModel &model);
+                  nxe::scene::Entity entity, const Live2DModel &model,
+                  std::optional<u64> reload = {});
+  [[nodiscard]] bool pending(const nxe::scene::registry_t &registry,
+                             nxe::scene::Entity entity) const noexcept;
   usize take_loads(nxe::scene::registry_t &registry);
   void finish_load(const Live2DModel &model, Live2DRuntime &runtime);
   void fail_load(Live2DRuntime &runtime, const nx::string &error);
+  void adopt_reload(const Live2DModel &model, Live2DRuntime &runtime,
+                    ModelAsset &&asset, u64 stamp);
+  static void refuse_reload(const Live2DModel &model, Live2DRuntime &runtime,
+                            nx::string &&error);
 
   TextureResolver m_resolve;
   MocCache m_mocs;
