@@ -573,7 +573,10 @@ usize Live2DSystem::emit(scene::registry_t &registry, Frame &out,
   usize over_budget = 0;
 
   m_emit_count = 0;
-  registry.view<Live2DModel, Live2DRuntime, scene::WorldTransform2D>().each(
+  registry
+      .view<const Live2DModel, Live2DRuntime,
+            const scene::WorldTransform2D>()
+      .each(
       [&](const scene::Entity e, const Live2DModel &model,
           Live2DRuntime &runtime, const scene::WorldTransform2D &node) {
         if (!model.visible || !runtime.ready() ||
