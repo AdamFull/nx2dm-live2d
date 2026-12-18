@@ -31,14 +31,8 @@ struct Inputs {
   nx::vector<OwnedResource> resources;
 };
 
-[[nodiscard]] bool ends_with(const nx::string_view value,
-                             const nx::string_view suffix) noexcept {
-  return value.size() >= suffix.size() &&
-         value.substr(value.size() - suffix.size()) == suffix;
-}
-
 [[nodiscard]] bool normalize_json_resource(OwnedResource &resource) {
-  if (!ends_with(resource.name.view(), ".json"))
+  if (!resource.name.view().ends_with(".json"))
     return true;
   const nx::string_view text(
       reinterpret_cast<const char *>(resource.bytes.data()),

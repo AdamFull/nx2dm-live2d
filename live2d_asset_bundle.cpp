@@ -7,12 +7,6 @@
 namespace nxm::live2d {
 namespace {
 
-[[nodiscard]] bool ends_with(const nx::string_view value,
-                             const nx::string_view suffix) noexcept {
-  return value.size() >= suffix.size() &&
-         value.substr(value.size() - suffix.size()) == suffix;
-}
-
 [[nodiscard]] bool fail(nx::string &error, const nx::string_view message) {
   error = nx::string(message);
   return false;
@@ -25,7 +19,7 @@ namespace {
   if (value == nullptr || !value->is_string())
     return fail(error, "a Cubism file reference is not a string");
   const nx::string_view name = value->as_string().view();
-  if (!nx::resource_bundle::valid_name(name) || !ends_with(name, suffix))
+  if (!nx::resource_bundle::valid_name(name) || !name.ends_with(suffix))
     return fail(error, "a Cubism file reference has an unsafe name or suffix");
   out.push_back(nx::string(name));
   return true;
@@ -132,7 +126,7 @@ std::optional<nx::vector<u8>> encode_model_bundle(
     const nx::string_view manifest_name,
     const std::span<const nx::resource_bundle::Source> resources) {
   if (!nx::resource_bundle::valid_name(manifest_name) ||
-      !ends_with(manifest_name, ".model3.json"))
+      !manifest_name.ends_with(".model3.json"))
     return std::nullopt;
   nx::nva::Writer metadata;
   metadata.str(manifest_name);
@@ -151,7 +145,7 @@ open_model_bundle(const std::span<const u8> bytes) {
   nx::string manifest_name(metadata.str());
   if (!metadata.ok() || metadata.remaining() != 0 ||
       !nx::resource_bundle::valid_name(manifest_name.view()) ||
-      !ends_with(manifest_name.view(), ".model3.json"))
+      !manifest_name.view().ends_with(".model3.json"))
     return std::nullopt;
   const std::span<const u8> model = resources->find(manifest_name.view());
   if (model.empty() || model.size() > MAX_LIVE2D_MANIFEST_BYTES)

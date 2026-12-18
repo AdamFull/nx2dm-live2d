@@ -3,6 +3,7 @@
 #include "core/foundation/diagnostics/log.h"
 #include "core/foundation/diagnostics/profiler.h"
 #include "core/foundation/strings/format.h"
+#include "core/foundation/vfs/cooked_source.h"
 #include "core/foundation/vfs/vfs.h"
 #include "rendering/render2d/material_system.h"
 #include "scene/animation/animation_graph.h"
@@ -80,26 +81,6 @@ void Live2DSystem::set_mask_limits(const u32 max_resolution, const u64 bytes,
 
 namespace {
 
-class ContextReader final : public ModelReader {
-public:
-  explicit ContextReader(nx::vfs::AsyncIoContext &context) noexcept
-      : m_context(context) {}
-
-  [[nodiscard]] nx::vfs::FileInfo stat(const nx::string_view path) override {
-    return m_context.stat(path);
-  }
-  [[nodiscard]] std::optional<nx::blob<u8>> read(const nx::string_view path,
-                                                 const u64 max_bytes) override {
-    auto bytes = m_context.read(path, max_bytes);
-    if (!bytes)
-      return std::nullopt;
-    return std::move(bytes.value());
-  }
-
-private:
-  nx::vfs::AsyncIoContext &m_context;
-};
-
 [[nodiscard]] bool in_flight(const nx::vfs::AssetPipelineStage stage) noexcept {
   using Stage = nx::vfs::AssetPipelineStage;
   return stage == Stage::Queued || stage == Stage::Acquiring ||
@@ -146,7 +127,7 @@ void Live2DSystem::start_load(const scene::registry_t &registry,
                                const nx::cancellation_token &cancellation) {
             cancellation.throw_if_requested();
             GatheredModel gathered;
-            ContextReader reader(context);
+            nx::vfs::ContextSourceReader reader(context);
             gathered.ok = gather_model(path.view(), reader, gathered.source,
                                        gathered.error);
             return gathered;

@@ -3,6 +3,7 @@
 #include "core/foundation/core/callable.h"
 #include "core/foundation/strings/utf8_string.h"
 #include "core/foundation/threading/sync.h"
+#include "core/foundation/vfs/cooked_source.h"
 #include "core/foundation/vfs/vfs.h"
 #include "rendering/interop/nx_interop.h"
 
@@ -229,16 +230,6 @@ private:
   bool m_eye_blink = false;
 };
 
-/// Where gather_model reads from: the VFS itself, or an async I/O context on
-/// the VFS service.
-class ModelReader {
-public:
-  virtual ~ModelReader() = default;
-  [[nodiscard]] virtual nx::vfs::FileInfo stat(nx::string_view path) = 0;
-  [[nodiscard]] virtual std::optional<nx::blob<u8>> read(nx::string_view path,
-                                                         u64 max_bytes) = 0;
-};
-
 /// Every byte a model is built from, read before any of it is parsed: the
 /// cooked bundle, or the authored manifest and each file it names.
 struct ModelSource {
@@ -261,7 +252,7 @@ struct ModelSource {
 /// Reads everything the model at @p model3_path is built from. An authored
 /// tree loads in development; Shipping requires the cooked .model3.json.nxb.
 [[nodiscard]] bool gather_model(nx::string_view model3_path,
-                                ModelReader &reader, ModelSource &out,
+                                nx::vfs::SourceReader &reader, ModelSource &out,
                                 nx::string &error);
 
 /// Builds the model from what gather_model read. It does no I/O and touches

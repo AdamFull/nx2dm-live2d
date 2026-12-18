@@ -5,8 +5,8 @@
 
 #include "core/foundation/diagnostics/log.h"
 #include "core/foundation/platform/filesystem.h"
-#include "core/foundation/serialization/asset_policy.h"
 #include "core/foundation/strings/format.h"
+#include "core/foundation/vfs/cooked_source.h"
 #include "core/foundation/vfs/vfs.h"
 #include "rendering/interop/nx_interop.h"
 
@@ -57,20 +57,11 @@ public:
 
 [[nodiscard]] nx::string beside(const nx::string_view manifest,
                                 const nx::string_view name) {
-  const nx::string_view dir = nx::fs::path::parent_path(manifest);
-  if (dir.empty() || dir == "/")
-    return nx::format("/{}", name);
-  return nx::format("{}/{}", dir, name);
+  return nx::fs::path::join(nx::fs::path::parent_path(manifest), name);
 }
 
 [[nodiscard]] bool empty_name(const char *const name) noexcept {
   return name == nullptr || name[0] == '\0';
-}
-
-[[nodiscard]] bool ends_with(const nx::string_view value,
-                             const nx::string_view suffix) noexcept {
-  return value.size() >= suffix.size() &&
-         value.substr(value.size() - suffix.size()) == suffix;
 }
 
 struct LoadedResource {
@@ -94,23 +85,6 @@ struct LoadedResource {
   csm::Utils::CubismJson::Delete(json);
   return true;
 }
-
-class VfsReader final : public ModelReader {
-public:
-  [[nodiscard]] nx::vfs::FileInfo stat(const nx::string_view path) override {
-    return nx::vfs::stat(path);
-  }
-  [[nodiscard]] std::optional<nx::blob<u8>> read(const nx::string_view path,
-                                                 const u64 max_bytes) override {
-    const nx::vfs::FileInfo info = nx::vfs::stat(path);
-    if (!info.exists || info.is_directory || info.size > max_bytes)
-      return std::nullopt;
-    auto bytes = nx::vfs::read(path);
-    if (!bytes || bytes->size() > max_bytes)
-      return std::nullopt;
-    return std::move(bytes.value());
-  }
-};
 
 [[nodiscard]] nx::shared_ptr<const ModelMesh>
 build_mesh(csm::CubismModel &model) {
@@ -341,48 +315,32 @@ ModelAsset::find_expression(const nx::string_view name) const noexcept {
   return nullptr;
 }
 
-bool gather_model(const nx::string_view model3_path, ModelReader &reader,
-                  ModelSource &out, nx::string &error) {
+bool gather_model(const nx::string_view model3_path,
+                  nx::vfs::SourceReader &reader, ModelSource &out,
+                  nx::string &error) {
   out = {};
   error.clear();
-  const bool explicit_cooked = ends_with(model3_path, ".nxb");
-  out.authored_path =
-      explicit_cooked
-          ? nx::string(model3_path.substr(0, model3_path.size() - 4))
-          : nx::string(model3_path);
-  out.cooked_path = nx::string(model3_path);
-  if (!explicit_cooked)
-    out.cooked_path += ".nxb";
-
-  const nx::vfs::FileInfo cooked_info = reader.stat(out.cooked_path.view());
-  if (cooked_info.exists) {
-    if (cooked_info.is_directory ||
-        cooked_info.size > MAX_LIVE2D_BUNDLE_BYTES) {
-      error = nx::format("cooked model '{}' exceeds its size limit",
-                         out.cooked_path);
-      return false;
-    }
-    // A read that fails leaves the bundle empty, and build_model reports it
-    // malformed.
+  nx::vfs::CookedSibling paths = nx::vfs::cooked_sibling(model3_path);
+  nx::vfs::CookedOrAuthored file;
+  const nx::vfs::CookedReadError failure =
+      nx::vfs::read_cooked_or_authored(reader, paths,
+                                       {.cooked = MAX_LIVE2D_BUNDLE_BYTES,
+                                        .authored = MAX_LIVE2D_MANIFEST_BYTES},
+                                       file);
+  out.authored_path = std::move(paths.authored_path);
+  out.cooked_path = std::move(paths.cooked_path);
+  if (failure != nx::vfs::CookedReadError::None) {
+    error =
+        nx::vfs::describe(failure, out.cooked_path, out.authored_path, "model");
+    return false;
+  }
+  if (file.cooked) {
     out.bundled = true;
-    if (auto bytes =
-            reader.read(out.cooked_path.view(), MAX_LIVE2D_BUNDLE_BYTES))
-      out.cooked = std::move(bytes.value());
+    out.cooked = std::move(file.bytes);
     out.cooked_generation = nx::vfs::file_generation(out.cooked_path.view());
     return true;
   }
-  if (explicit_cooked ||
-      !nx::asset_policy::can_fallback_to_authored_source(cooked_info.exists)) {
-    error = nx::format("no cooked model at '{}'", out.cooked_path);
-    return false;
-  }
-
-  auto bytes = reader.read(out.authored_path.view(), MAX_LIVE2D_MANIFEST_BYTES);
-  if (!bytes || bytes->empty()) {
-    error = nx::format("no bounded model at '{}'", out.authored_path);
-    return false;
-  }
-  out.manifest = std::move(bytes.value());
+  out.manifest = std::move(file.bytes);
   ModelManifest manifest;
   if (!parse_model_manifest(
           nx::string_view(reinterpret_cast<const char *>(out.manifest.data()),
@@ -421,7 +379,7 @@ usize resolve_textures(ModelAsset &asset, const TextureResolver &resolve) {
 
 bool load_model(const nx::string_view model3_path, TextureResolver resolve,
                 ModelAsset &out, nx::string &error, MocCache *const mocs) {
-  VfsReader reader;
+  nx::vfs::VfsSourceReader reader;
   ModelSource source;
   if (!gather_model(model3_path, reader, source, error)) {
     out = ModelAsset();
@@ -488,7 +446,7 @@ bool build_model(const ModelSource &source, ModelAsset &out, nx::string &error,
   }
   if (bundle) {
     for (const nx::string &name : bundle->manifest.embedded) {
-      if (!ends_with(name.view(), ".json"))
+      if (!name.view().ends_with(".json"))
         continue;
       const std::span<const u8> bytes = bundle->resources.find(name.view());
       if (!cubism_json_valid(bytes)) {
